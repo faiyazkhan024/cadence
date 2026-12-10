@@ -12,6 +12,7 @@
     "removeComments": true,
     "allowSyntheticDefaultImports": true,
     "outDir": "./dist",
+    "rootDir": ".",
     "paths": {
       "@supabase/server/core": ["./node_modules/@supabase/server/dist/core/index.d.cts"]
     },
