@@ -4,6 +4,7 @@ import { IsNotEmpty, IsString } from 'class-validator';
 import request from 'supertest';
 import { AppModule } from './app.module';
 import { configureApp } from './app.setup';
+import { PrismaService } from './prisma/prisma.service';
 
 class ProbeDto {
   @IsString()
@@ -26,7 +27,15 @@ describe('NestJS Core Setup (configureApp)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
       controllers: [ProbeController],
-    }).compile();
+    })
+      .overrideProvider(PrismaService)
+      .useValue({
+        isDatabaseConfigured: () => false,
+        checkConnection: async () => false,
+        onModuleInit: async () => undefined,
+        onModuleDestroy: async () => undefined,
+      })
+      .compile();
 
     app = moduleRef.createNestApplication();
     configureApp(app);
@@ -34,7 +43,9 @@ describe('NestJS Core Setup (configureApp)', () => {
   });
 
   afterAll(async () => {
-    await app.close();
+    if (app) {
+      await app.close();
+    }
   });
 
   it('serves OpenAPI JSON and Swagger UI at /api/docs', async () => {

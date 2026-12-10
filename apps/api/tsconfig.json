@@ -3,6 +3,8 @@
   "compilerOptions": {
     "module": "CommonJS",
     "moduleResolution": "Node10",
+    "ignoreDeprecations": "6.0",
+    "types": ["node", "jest"],
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
     "isolatedModules": false,
@@ -10,7 +12,9 @@
     "removeComments": true,
     "allowSyntheticDefaultImports": true,
     "outDir": "./dist",
-    "baseUrl": "./",
+    "paths": {
+      "@supabase/server/core": ["./node_modules/@supabase/server/dist/core/index.d.cts"]
+    },
     "incremental": true,
     "strictNullChecks": true,
     "strictBindCallApply": true,

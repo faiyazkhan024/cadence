@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from './config/env.validation';
+import { PrismaModule } from './prisma/prisma.module';
+import { SupabaseModule } from './supabase/supabase.module';
 
 @Module({
   imports: [
@@ -9,6 +11,8 @@ import { validateEnv } from './config/env.validation';
       envFilePath: ['.env.local', '.env'],
       validate: validateEnv,
     }),
+    PrismaModule,
+    SupabaseModule,
   ],
 })
 export class AppModule {}
