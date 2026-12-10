@@ -1,5 +1,7 @@
 import js from '@eslint/js';
 import eslintConfigPrettier from 'eslint-config-prettier';
+import reactHooks from 'eslint-plugin-react-hooks';
+import reactRefresh from 'eslint-plugin-react-refresh';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
@@ -41,6 +43,25 @@ export default tseslint.config(
     languageOptions: {
       globals: {
         ...globals.jest,
+      },
+    },
+  },
+  {
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    ...reactHooks.configs.flat.recommended,
+    ...reactRefresh.configs.vite,
+    plugins: {
+      ...reactHooks.configs.flat.recommended.plugins,
+      ...reactRefresh.configs.vite.plugins,
+    },
+    rules: {
+      ...reactHooks.configs.flat.recommended.rules,
+      ...reactRefresh.configs.vite.rules,
+    },
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        ...globals.es2022,
       },
     },
   },
