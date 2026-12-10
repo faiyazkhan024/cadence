@@ -36,5 +36,13 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: ['apps/api/**/*.spec.ts', 'apps/api/test/**/*.ts'],
+    languageOptions: {
+      globals: {
+        ...globals.jest,
+      },
+    },
+  },
   eslintConfigPrettier,
 );
