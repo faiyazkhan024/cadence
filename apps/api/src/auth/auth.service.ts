@@ -1,15 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  normalizeEmail,
-  normalizeName,
-  type AuthenticatedUser,
-  type AuthSessionResponse,
-  type AuthTokens,
-  type JwtAccessPayload,
-  type LogoutResponse,
-  type RefreshTokenResponse,
-  type UserProfile,
+import type {
+  AuthenticatedUser,
+  AuthSessionResponse,
+  AuthTokens,
+  JwtAccessPayload,
+  LogoutResponse,
+  RefreshTokenResponse,
 } from '@cadence/shared-types';
+import { normalizeEmail, normalizeName } from '@cadence/shared-types';
 import {
   BadRequestException,
   ConflictException,
@@ -28,6 +26,7 @@ import {
   type AppEnvironment,
 } from '../config/env.validation';
 import { PrismaService } from '../prisma/prisma.service';
+import { toUserProfile } from '../users/mappers/user-profile.mapper';
 import { LoginDto } from './dto/login.dto';
 import { LogoutDto } from './dto/logout.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
@@ -105,7 +104,7 @@ export class AuthService implements OnModuleInit {
         const tokens = await this.issueAndStoreTokenPair(tx, user);
 
         return {
-          user: this.toUserProfile(user),
+          user: toUserProfile(user),
           tokens,
         };
       });
@@ -135,7 +134,7 @@ export class AuthService implements OnModuleInit {
     const tokens = await this.issueAndStoreTokenPair(this.prisma, user);
 
     return {
-      user: this.toUserProfile(user),
+      user: toUserProfile(user),
       tokens,
     };
   }
@@ -296,17 +295,6 @@ export class AuthService implements OnModuleInit {
 
   private hashToken(token: string): string {
     return createHash('sha256').update(token).digest('hex');
-  }
-
-  private toUserProfile(user: User): UserProfile {
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      avatarUrl: user.avatarUrl,
-      createdAt: user.createdAt.toISOString(),
-      updatedAt: user.updatedAt.toISOString(),
-    };
   }
 
   private isUniqueEmailViolation(error: unknown): boolean {
