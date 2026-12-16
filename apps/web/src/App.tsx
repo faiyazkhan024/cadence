@@ -1,8 +1,10 @@
 import type { HealthCheckResponse } from '@cadence/shared-types';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Layers } from 'lucide-react';
+import { useEffect } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router';
 import { env } from './config/env';
+import { bootstrapAuthSession } from './lib/auth-api';
 import { queryClient } from './lib/query-client';
 
 const placeholderHealth: HealthCheckResponse['status'] = 'ok';
@@ -38,6 +40,10 @@ function BootstrapView() {
 }
 
 export function App() {
+  useEffect(() => {
+    void bootstrapAuthSession();
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
