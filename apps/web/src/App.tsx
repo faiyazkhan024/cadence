@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { Layers, LogOut } from 'lucide-react';
+import { Layers, LogOut, Settings } from 'lucide-react';
 import { useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { PublicOnlyRoute } from './components/auth/PublicOnlyRoute';
 import { env } from './config/env';
@@ -9,6 +9,7 @@ import { authApi, bootstrapAuthSession } from './lib/auth-api';
 import { queryClient } from './lib/query-client';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
+import { ProfileSettingsPage } from './pages/settings/ProfileSettingsPage';
 import { useAuthStore } from './stores/auth.store';
 import { useUiStore } from './stores/ui.store';
 
@@ -30,14 +31,23 @@ function AuthenticatedBootstrapView() {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void authApi.logout()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Sign out</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              to="/settings/profile"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Profile</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => void authApi.logout()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Sign out</span>
+            </button>
+          </div>
         </div>
         <dl className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
           <div className="flex justify-between gap-2">
@@ -75,6 +85,7 @@ export function App() {
           </Route>
           <Route element={<ProtectedRoute />}>
             <Route path="/" element={<AuthenticatedBootstrapView />} />
+            <Route path="/settings/profile" element={<ProfileSettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
