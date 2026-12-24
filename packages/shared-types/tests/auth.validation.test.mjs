@@ -7,7 +7,7 @@ import {
   isValidEmail,
   normalizeEmail,
   normalizeName,
-} from '../src/auth.validation.ts';
+} from '../dist/index.js';
 
 test('normalizeEmail trims whitespace and lowercases characters', () => {
   assert.equal(normalizeEmail('  Alice.Dev@Example.COM \n'), 'alice.dev@example.com');
