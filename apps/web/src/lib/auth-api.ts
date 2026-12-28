@@ -12,6 +12,7 @@ import type {
   UserProfile,
 } from '@cadence/shared-types';
 import { useAuthStore } from '../stores/auth.store';
+import { useWorkspaceStore } from '../stores/workspace.store';
 import { apiClient } from './api-client';
 import { isApiClientError } from './api-error';
 import { queryClient } from './query-client';
@@ -62,6 +63,7 @@ export const authApi = {
       return { loggedOut: true };
     } finally {
       useAuthStore.getState().clearSession();
+      useWorkspaceStore.getState().clearWorkspace();
       queryClient.clear();
     }
   },
@@ -108,6 +110,7 @@ export async function bootstrapAuthSession(): Promise<UserProfile | null> {
     } catch (error) {
       if (isApiClientError(error) && (error.statusCode === 401 || error.statusCode === 403)) {
         useAuthStore.getState().clearSession();
+        useWorkspaceStore.getState().clearWorkspace();
         queryClient.clear();
       }
       return null;
