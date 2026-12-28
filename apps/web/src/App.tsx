@@ -11,6 +11,7 @@ import { RegisterPage } from './pages/auth/RegisterPage';
 import { ProfileSettingsPage } from './pages/settings/ProfileSettingsPage';
 import { WorkspaceOverviewPage } from './pages/workspace/WorkspaceOverviewPage';
 import { WorkspaceSectionPlaceholder } from './pages/workspace/WorkspaceSectionPlaceholder';
+import { WorkspaceSettingsPage } from './pages/workspace/WorkspaceSettingsPage';
 import { useUiStore } from './stores/ui.store';
 
 export function App() {
@@ -53,15 +54,7 @@ export function App() {
                   />
                 }
               />
-              <Route
-                path="/settings/workspace"
-                element={
-                  <WorkspaceSectionPlaceholder
-                    title="Workspace Settings"
-                    description="Workspace details, member invitations, and role controls will be implemented in Step 23."
-                  />
-                }
-              />
+              <Route path="/settings/workspace" element={<WorkspaceSettingsPage />} />
               <Route path="/settings/profile" element={<ProfileSettingsPage embedded />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
