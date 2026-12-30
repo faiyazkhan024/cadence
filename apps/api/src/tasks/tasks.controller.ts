@@ -1,8 +1,13 @@
 import type {
   ArchiveTaskResponse,
   AuthenticatedUser,
+  DeleteSubtaskResponse,
+  DeleteTaskCommentResponse,
   DeleteTaskResponse,
   PaginatedTasksResponse,
+  Subtask,
+  TaskActivity,
+  TaskComment,
   TaskDetail,
   TaskSummary,
 } from '@cadence/shared-types';
@@ -33,16 +38,29 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import {
+  CurrentWorkspaceMember,
+  type ActiveWorkspaceMembership,
+} from '../workspaces/decorators/current-workspace-member.decorator';
 import { WorkspaceRoleGuard } from '../workspaces/guards/workspace-role.guard';
+import { CreateSubtaskDto } from './dto/create-subtask.dto';
+import { CreateTaskCommentDto } from './dto/create-task-comment.dto';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { ListTasksQueryDto } from './dto/list-tasks-query.dto';
 import {
   ArchiveTaskResponseDto,
+  DeleteSubtaskResponseDto,
+  DeleteTaskCommentResponseDto,
   DeleteTaskResponseDto,
   PaginatedTasksResponseDto,
+  SubtaskDto,
+  TaskActivityDto,
+  TaskCommentDto,
   TaskDetailDto,
   TaskSummaryDto,
 } from './dto/task-response.dto';
+import { UpdateSubtaskDto } from './dto/update-subtask.dto';
+import { UpdateTaskCommentDto } from './dto/update-task-comment.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
 import { TasksService } from './tasks.service';
 
@@ -175,5 +193,141 @@ export class TasksController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<DeleteTaskResponse> {
     return this.tasksService.remove(workspaceId, user.id, taskId);
+  }
+
+  @Post(':taskId/subtasks')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Add an inline subtask to a task' })
+  @ApiCreatedResponse({
+    description: 'Subtask created',
+    type: SubtaskDto,
+  })
+  @ApiBadRequestResponse({ description: 'Validation error' })
+  @ApiForbiddenResponse({ description: 'Not a member of this workspace' })
+  @ApiNotFoundResponse({ description: 'Workspace or task not found' })
+  async addSubtask(
+    @Param('workspaceId', new ParseUUIDPipe()) workspaceId: string,
+    @Param('taskId', new ParseUUIDPipe()) taskId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateSubtaskDto,
+  ): Promise<Subtask> {
+    return this.tasksService.addSubtask(workspaceId, user.id, taskId, dto);
+  }
+
+  @Patch(':taskId/subtasks/:subtaskId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Update or toggle completion of a subtask' })
+  @ApiOkResponse({
+    description: 'Subtask updated',
+    type: SubtaskDto,
+  })
+  @ApiBadRequestResponse({ description: 'Validation error' })
+  @ApiForbiddenResponse({ description: 'Not a member of this workspace' })
+  @ApiNotFoundResponse({ description: 'Workspace, task, or subtask not found' })
+  async updateSubtask(
+    @Param('workspaceId', new ParseUUIDPipe()) workspaceId: string,
+    @Param('taskId', new ParseUUIDPipe()) taskId: string,
+    @Param('subtaskId', new ParseUUIDPipe()) subtaskId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateSubtaskDto,
+  ): Promise<Subtask> {
+    return this.tasksService.updateSubtask(workspaceId, user.id, taskId, subtaskId, dto);
+  }
+
+  @Delete(':taskId/subtasks/:subtaskId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Delete a subtask from a task' })
+  @ApiOkResponse({
+    description: 'Subtask deleted',
+    type: DeleteSubtaskResponseDto,
+  })
+  @ApiForbiddenResponse({ description: 'Not a member of this workspace' })
+  @ApiNotFoundResponse({ description: 'Workspace, task, or subtask not found' })
+  async removeSubtask(
+    @Param('workspaceId', new ParseUUIDPipe()) workspaceId: string,
+    @Param('taskId', new ParseUUIDPipe()) taskId: string,
+    @Param('subtaskId', new ParseUUIDPipe()) subtaskId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<DeleteSubtaskResponse> {
+    return this.tasksService.removeSubtask(workspaceId, user.id, taskId, subtaskId);
+  }
+
+  @Post(':taskId/comments')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Add a comment to a task' })
+  @ApiCreatedResponse({
+    description: 'Comment created',
+    type: TaskCommentDto,
+  })
+  @ApiBadRequestResponse({ description: 'Validation error' })
+  @ApiForbiddenResponse({ description: 'Not a member of this workspace' })
+  @ApiNotFoundResponse({ description: 'Workspace or task not found' })
+  async addComment(
+    @Param('workspaceId', new ParseUUIDPipe()) workspaceId: string,
+    @Param('taskId', new ParseUUIDPipe()) taskId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateTaskCommentDto,
+  ): Promise<TaskComment> {
+    return this.tasksService.addComment(workspaceId, user.id, taskId, dto);
+  }
+
+  @Patch(':taskId/comments/:commentId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Edit your own comment on a task' })
+  @ApiOkResponse({
+    description: 'Comment updated',
+    type: TaskCommentDto,
+  })
+  @ApiBadRequestResponse({ description: 'Validation error' })
+  @ApiForbiddenResponse({ description: 'Only the comment author can edit this comment' })
+  @ApiNotFoundResponse({ description: 'Workspace, task, or comment not found' })
+  async updateComment(
+    @Param('workspaceId', new ParseUUIDPipe()) workspaceId: string,
+    @Param('taskId', new ParseUUIDPipe()) taskId: string,
+    @Param('commentId', new ParseUUIDPipe()) commentId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateTaskCommentDto,
+  ): Promise<TaskComment> {
+    return this.tasksService.updateComment(workspaceId, user.id, taskId, commentId, dto);
+  }
+
+  @Delete(':taskId/comments/:commentId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Delete a comment (author or workspace admin)' })
+  @ApiOkResponse({
+    description: 'Comment deleted',
+    type: DeleteTaskCommentResponseDto,
+  })
+  @ApiForbiddenResponse({ description: 'Only comment author or workspace admin can delete' })
+  @ApiNotFoundResponse({ description: 'Workspace, task, or comment not found' })
+  async removeComment(
+    @Param('workspaceId', new ParseUUIDPipe()) workspaceId: string,
+    @Param('taskId', new ParseUUIDPipe()) taskId: string,
+    @Param('commentId', new ParseUUIDPipe()) commentId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentWorkspaceMember() membership: ActiveWorkspaceMembership,
+  ): Promise<DeleteTaskCommentResponse> {
+    return this.tasksService.removeComment(
+      workspaceId,
+      user.id,
+      membership.role,
+      taskId,
+      commentId,
+    );
+  }
+
+  @Get(':taskId/activities')
+  @ApiOperation({ summary: 'List activity timeline entries for a task' })
+  @ApiOkResponse({
+    description: 'Task activity log ordered newest first',
+    type: [TaskActivityDto],
+  })
+  @ApiForbiddenResponse({ description: 'Not a member of this workspace' })
+  @ApiNotFoundResponse({ description: 'Workspace or task not found' })
+  async listActivities(
+    @Param('workspaceId', new ParseUUIDPipe()) workspaceId: string,
+    @Param('taskId', new ParseUUIDPipe()) taskId: string,
+  ): Promise<TaskActivity[]> {
+    return this.tasksService.listActivities(workspaceId, taskId);
   }
 }

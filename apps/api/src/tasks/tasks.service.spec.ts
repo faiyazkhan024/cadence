@@ -4,8 +4,9 @@ import {
   TASK_FILTER_TOKENS,
   TASK_PRIORITY,
   TASK_STATUS,
+  WORKSPACE_ROLE,
 } from '@cadence/shared-types';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { PrismaService } from '../prisma/prisma.service';
 import { TasksService } from './tasks.service';
 
@@ -23,7 +24,22 @@ describe('TasksService', () => {
     };
     sprint: { findFirst: jest.Mock };
     workspaceMember: { findUnique: jest.Mock };
-    taskActivity: { create: jest.Mock };
+    subtask: {
+      findFirst: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+      delete: jest.Mock;
+    };
+    taskComment: {
+      findFirst: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+      delete: jest.Mock;
+    };
+    taskActivity: {
+      findMany: jest.Mock;
+      create: jest.Mock;
+    };
     $transaction: jest.Mock;
   };
   let service: TasksService;
@@ -99,7 +115,22 @@ describe('TasksService', () => {
       },
       sprint: { findFirst: jest.fn() },
       workspaceMember: { findUnique: jest.fn() },
-      taskActivity: { create: jest.fn() },
+      subtask: {
+        findFirst: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        delete: jest.fn(),
+      },
+      taskComment: {
+        findFirst: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        delete: jest.fn(),
+      },
+      taskActivity: {
+        findMany: jest.fn(),
+        create: jest.fn(),
+      },
       $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)),
     };
 
@@ -235,5 +266,151 @@ describe('TasksService', () => {
 
     prismaMock.task.findFirst.mockResolvedValueOnce(null);
     await expect(service.getById('ws-1', 'task-missing')).rejects.toThrow(NotFoundException);
+  });
+
+  it('adds, toggles, and deletes subtasks with activity logging', async () => {
+    prismaMock.task.findFirst.mockResolvedValue(makeTaskRecord());
+    prismaMock.subtask.findFirst.mockResolvedValueOnce({ position: 1 });
+    prismaMock.subtask.create.mockResolvedValue({
+      id: 'sub-1',
+      taskId: 'task-1',
+      title: 'Write tests',
+      isCompleted: false,
+      position: 2,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const created = await service.addSubtask('ws-1', 'user-1', 'task-1', {
+      title: '  Write tests  ',
+    });
+    expect(created.position).toBe(2);
+    expect(prismaMock.taskActivity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: TASK_ACTIVITY_ACTION.SUBTASK_ADDED,
+        newValue: 'Write tests',
+      }),
+    });
+
+    prismaMock.subtask.findFirst.mockResolvedValueOnce({
+      id: 'sub-1',
+      taskId: 'task-1',
+      title: 'Write tests',
+      isCompleted: false,
+      position: 2,
+      createdAt: now,
+      updatedAt: now,
+    });
+    prismaMock.subtask.update.mockResolvedValue({
+      id: 'sub-1',
+      taskId: 'task-1',
+      title: 'Write tests',
+      isCompleted: true,
+      position: 2,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const toggled = await service.updateSubtask('ws-1', 'user-1', 'task-1', 'sub-1', {
+      isCompleted: true,
+    });
+    expect(toggled.isCompleted).toBe(true);
+    expect(prismaMock.taskActivity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: TASK_ACTIVITY_ACTION.SUBTASK_COMPLETED,
+      }),
+    });
+
+    prismaMock.subtask.findFirst.mockResolvedValueOnce({
+      id: 'sub-1',
+      taskId: 'task-1',
+      title: 'Write tests',
+      isCompleted: true,
+      position: 2,
+      createdAt: now,
+      updatedAt: now,
+    });
+    prismaMock.subtask.delete.mockResolvedValue({ id: 'sub-1' });
+
+    await expect(service.removeSubtask('ws-1', 'user-1', 'task-1', 'sub-1')).resolves.toEqual({
+      deleted: true,
+    });
+    expect(prismaMock.taskActivity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: TASK_ACTIVITY_ACTION.SUBTASK_DELETED,
+      }),
+    });
+  });
+
+  it('enforces comment edit/delete permissions and lists task activities', async () => {
+    prismaMock.task.findFirst.mockResolvedValue(makeTaskRecord());
+    prismaMock.taskComment.create.mockResolvedValue({
+      id: 'cmt-1',
+      taskId: 'task-1',
+      authorId: 'user-1',
+      author: sampleUser,
+      body: 'Ready for review',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const added = await service.addComment('ws-1', 'user-1', 'task-1', {
+      body: '  Ready for review  ',
+    });
+    expect(added.body).toBe('Ready for review');
+
+    prismaMock.taskComment.findFirst.mockResolvedValueOnce({
+      id: 'cmt-1',
+      taskId: 'task-1',
+      authorId: 'user-1',
+      author: sampleUser,
+      body: 'Ready for review',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await expect(
+      service.updateComment('ws-1', 'user-2', 'task-1', 'cmt-1', { body: 'Hijack' }),
+    ).rejects.toThrow(ForbiddenException);
+
+    prismaMock.taskComment.findFirst.mockResolvedValueOnce({
+      id: 'cmt-1',
+      taskId: 'task-1',
+      authorId: 'user-1',
+      body: 'Ready for review',
+    });
+    await expect(
+      service.removeComment('ws-1', 'user-2', WORKSPACE_ROLE.MEMBER, 'task-1', 'cmt-1'),
+    ).rejects.toThrow(ForbiddenException);
+
+    prismaMock.taskComment.findFirst.mockResolvedValueOnce({
+      id: 'cmt-1',
+      taskId: 'task-1',
+      authorId: 'user-1',
+      body: 'Ready for review',
+    });
+    prismaMock.taskComment.delete.mockResolvedValue({ id: 'cmt-1' });
+    await expect(
+      service.removeComment('ws-1', 'user-2', WORKSPACE_ROLE.ADMIN, 'task-1', 'cmt-1'),
+    ).resolves.toEqual({ deleted: true });
+
+    prismaMock.taskActivity.findMany.mockResolvedValue([
+      {
+        id: 'act-1',
+        taskId: 'task-1',
+        actorId: 'user-1',
+        actor: sampleUser,
+        action: TASK_ACTIVITY_ACTION.CREATED,
+        field: null,
+        oldValue: null,
+        newValue: 'Implement Task API',
+        metadata: null,
+        createdAt: now,
+      },
+    ]);
+
+    const activities = await service.listActivities('ws-1', 'task-1');
+    expect(activities).toHaveLength(1);
+    expect(activities[0].action).toBe('created');
   });
 });

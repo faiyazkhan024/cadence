@@ -1,4 +1,6 @@
 import {
+  normalizeCommentBody,
+  normalizeSubtaskTitle,
   normalizeTaskDescription,
   normalizeTaskTags,
   normalizeTaskTitle,
@@ -6,25 +8,45 @@ import {
   TASK_FILTER_TOKENS,
   TASK_QUERY_DEFAULTS,
   TASK_STATUS,
+  WORKSPACE_ROLE,
   type ArchiveTaskResponse,
+  type DeleteSubtaskResponse,
+  type DeleteTaskCommentResponse,
   type DeleteTaskResponse,
   type PaginatedTasksResponse,
+  type Subtask as SharedSubtask,
+  type TaskActivity as SharedTaskActivity,
   type TaskActivityAction,
+  type TaskComment as SharedTaskComment,
   type TaskDetail,
   type TaskSortField,
   type TaskSummary,
+  type WorkspaceRole,
 } from '@cadence/shared-types';
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { Prisma, Task } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import type { CreateSubtaskDto } from './dto/create-subtask.dto';
+import type { CreateTaskCommentDto } from './dto/create-task-comment.dto';
 import type { CreateTaskDto } from './dto/create-task.dto';
 import type { ListTasksQueryDto } from './dto/list-tasks-query.dto';
+import type { UpdateSubtaskDto } from './dto/update-subtask.dto';
+import type { UpdateTaskCommentDto } from './dto/update-task-comment.dto';
 import type { UpdateTaskDto } from './dto/update-task.dto';
 import {
   TASK_DETAIL_INCLUDE,
   TASK_SUMMARY_INCLUDE,
+  toSubtask,
+  toTaskActivity,
+  toTaskComment,
   toTaskDetail,
   toTaskSummary,
+  USER_SUMMARY_SELECT,
 } from './mappers/task.mapper';
 
 type TransactionClient = Prisma.TransactionClient;
@@ -427,8 +449,270 @@ export class TasksService {
     });
   }
 
+  async addSubtask(
+    workspaceId: string,
+    actorId: string,
+    taskId: string,
+    dto: CreateSubtaskDto,
+  ): Promise<SharedSubtask> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.findActiveWorkspaceTaskOrThrow(tx, workspaceId, taskId);
+
+      let position = dto.position;
+      if (position === undefined) {
+        const lastSubtask = await tx.subtask.findFirst({
+          where: { taskId },
+          orderBy: { position: 'desc' },
+          select: { position: true },
+        });
+        position = lastSubtask ? lastSubtask.position + 1 : 0;
+      }
+
+      const created = await tx.subtask.create({
+        data: {
+          taskId,
+          title: normalizeSubtaskTitle(dto.title),
+          position,
+        },
+      });
+
+      await this.logActivity(tx, taskId, actorId, {
+        action: TASK_ACTIVITY_ACTION.SUBTASK_ADDED,
+        field: 'subtask',
+        newValue: created.title,
+      });
+
+      return toSubtask(created);
+    });
+  }
+
+  async updateSubtask(
+    workspaceId: string,
+    actorId: string,
+    taskId: string,
+    subtaskId: string,
+    dto: UpdateSubtaskDto,
+  ): Promise<SharedSubtask> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.findActiveWorkspaceTaskOrThrow(tx, workspaceId, taskId);
+
+      const existing = await tx.subtask.findFirst({
+        where: { id: subtaskId, taskId },
+      });
+
+      if (!existing) {
+        throw new NotFoundException('Subtask not found');
+      }
+
+      const data: Prisma.SubtaskUpdateInput = {};
+      if (dto.title !== undefined) {
+        const nextTitle = normalizeSubtaskTitle(dto.title);
+        if (nextTitle !== existing.title) {
+          data.title = nextTitle;
+        }
+      }
+      if (dto.isCompleted !== undefined && dto.isCompleted !== existing.isCompleted) {
+        data.isCompleted = dto.isCompleted;
+      }
+      if (dto.position !== undefined && dto.position !== existing.position) {
+        data.position = dto.position;
+      }
+
+      if (Object.keys(data).length === 0) {
+        return toSubtask(existing);
+      }
+
+      const updated = await tx.subtask.update({
+        where: { id: existing.id },
+        data,
+      });
+
+      if (dto.isCompleted !== undefined && dto.isCompleted !== existing.isCompleted) {
+        await this.logActivity(tx, taskId, actorId, {
+          action: dto.isCompleted
+            ? TASK_ACTIVITY_ACTION.SUBTASK_COMPLETED
+            : TASK_ACTIVITY_ACTION.SUBTASK_REOPENED,
+          field: 'subtask',
+          oldValue: String(existing.isCompleted),
+          newValue: updated.title,
+        });
+      } else if (data.title !== undefined) {
+        await this.logActivity(tx, taskId, actorId, {
+          action: TASK_ACTIVITY_ACTION.UPDATED,
+          field: 'subtask',
+          oldValue: existing.title,
+          newValue: updated.title,
+        });
+      }
+
+      return toSubtask(updated);
+    });
+  }
+
+  async removeSubtask(
+    workspaceId: string,
+    actorId: string,
+    taskId: string,
+    subtaskId: string,
+  ): Promise<DeleteSubtaskResponse> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.findActiveWorkspaceTaskOrThrow(tx, workspaceId, taskId);
+
+      const existing = await tx.subtask.findFirst({
+        where: { id: subtaskId, taskId },
+      });
+
+      if (!existing) {
+        throw new NotFoundException('Subtask not found');
+      }
+
+      await tx.subtask.delete({
+        where: { id: existing.id },
+      });
+
+      await this.logActivity(tx, taskId, actorId, {
+        action: TASK_ACTIVITY_ACTION.SUBTASK_DELETED,
+        field: 'subtask',
+        oldValue: existing.title,
+      });
+
+      return { deleted: true };
+    });
+  }
+
+  async addComment(
+    workspaceId: string,
+    authorId: string,
+    taskId: string,
+    dto: CreateTaskCommentDto,
+  ): Promise<SharedTaskComment> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.findActiveWorkspaceTaskOrThrow(tx, workspaceId, taskId);
+
+      const created = await tx.taskComment.create({
+        data: {
+          taskId,
+          authorId,
+          body: normalizeCommentBody(dto.body),
+        },
+        include: {
+          author: { select: USER_SUMMARY_SELECT },
+        },
+      });
+
+      await this.logActivity(tx, taskId, authorId, {
+        action: TASK_ACTIVITY_ACTION.COMMENT_ADDED,
+        field: 'comment',
+        newValue: created.body.slice(0, 140),
+      });
+
+      return toTaskComment(created);
+    });
+  }
+
+  async updateComment(
+    workspaceId: string,
+    actorId: string,
+    taskId: string,
+    commentId: string,
+    dto: UpdateTaskCommentDto,
+  ): Promise<SharedTaskComment> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.findActiveWorkspaceTaskOrThrow(tx, workspaceId, taskId);
+
+      const existing = await tx.taskComment.findFirst({
+        where: { id: commentId, taskId },
+        include: {
+          author: { select: USER_SUMMARY_SELECT },
+        },
+      });
+
+      if (!existing) {
+        throw new NotFoundException('Comment not found');
+      }
+
+      if (existing.authorId !== actorId) {
+        throw new ForbiddenException('You can only edit your own comments');
+      }
+
+      const nextBody = normalizeCommentBody(dto.body);
+      if (nextBody === existing.body) {
+        return toTaskComment(existing);
+      }
+
+      const updated = await tx.taskComment.update({
+        where: { id: existing.id },
+        data: { body: nextBody },
+        include: {
+          author: { select: USER_SUMMARY_SELECT },
+        },
+      });
+
+      await this.logActivity(tx, taskId, actorId, {
+        action: TASK_ACTIVITY_ACTION.COMMENT_UPDATED,
+        field: 'comment',
+        oldValue: existing.body.slice(0, 140),
+        newValue: updated.body.slice(0, 140),
+      });
+
+      return toTaskComment(updated);
+    });
+  }
+
+  async removeComment(
+    workspaceId: string,
+    actorId: string,
+    actorRole: WorkspaceRole,
+    taskId: string,
+    commentId: string,
+  ): Promise<DeleteTaskCommentResponse> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.findActiveWorkspaceTaskOrThrow(tx, workspaceId, taskId);
+
+      const existing = await tx.taskComment.findFirst({
+        where: { id: commentId, taskId },
+      });
+
+      if (!existing) {
+        throw new NotFoundException('Comment not found');
+      }
+
+      if (existing.authorId !== actorId && actorRole !== WORKSPACE_ROLE.ADMIN) {
+        throw new ForbiddenException(
+          'Only comment authors or workspace admins can delete comments',
+        );
+      }
+
+      await tx.taskComment.delete({
+        where: { id: existing.id },
+      });
+
+      await this.logActivity(tx, taskId, actorId, {
+        action: TASK_ACTIVITY_ACTION.COMMENT_DELETED,
+        field: 'comment',
+        oldValue: existing.body.slice(0, 140),
+      });
+
+      return { deleted: true };
+    });
+  }
+
+  async listActivities(workspaceId: string, taskId: string): Promise<SharedTaskActivity[]> {
+    await this.findActiveWorkspaceTaskOrThrow(this.prisma, workspaceId, taskId);
+
+    const activities = await this.prisma.taskActivity.findMany({
+      where: { taskId },
+      include: {
+        actor: { select: USER_SUMMARY_SELECT },
+      },
+      orderBy: [{ createdAt: 'desc' }],
+    });
+
+    return activities.map(toTaskActivity);
+  }
+
   private async findActiveWorkspaceTaskOrThrow(
-    tx: TransactionClient,
+    tx: PrismaService | TransactionClient,
     workspaceId: string,
     taskId: string,
   ): Promise<Task> {

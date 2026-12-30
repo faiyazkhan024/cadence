@@ -5,6 +5,8 @@ import {
   TASK_PRIORITIES,
   TASK_STATUSES,
   type ArchiveTaskResponse,
+  type DeleteSubtaskResponse,
+  type DeleteTaskCommentResponse,
   type DeleteTaskResponse,
   type PaginatedTasksResponse,
   type PaginationMeta,
@@ -237,6 +239,16 @@ export class ArchiveTaskResponseDto implements ArchiveTaskResponse {
 }
 
 export class DeleteTaskResponseDto implements DeleteTaskResponse {
+  @ApiProperty({ example: true })
+  deleted!: boolean;
+}
+
+export class DeleteSubtaskResponseDto implements DeleteSubtaskResponse {
+  @ApiProperty({ example: true })
+  deleted!: boolean;
+}
+
+export class DeleteTaskCommentResponseDto implements DeleteTaskCommentResponse {
   @ApiProperty({ example: true })
   deleted!: boolean;
 }
