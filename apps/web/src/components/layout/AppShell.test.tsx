@@ -8,6 +8,8 @@ import { ApiClientError } from '../../lib/api-error';
 import { authApi } from '../../lib/auth-api';
 import { healthApi } from '../../lib/health-api';
 import { queryClient } from '../../lib/query-client';
+import { sprintApi } from '../../lib/sprint-api';
+import { taskApi } from '../../lib/task-api';
 import { workspaceApi } from '../../lib/workspace-api';
 import { useAuthStore } from '../../stores/auth.store';
 import { useUiStore } from '../../stores/ui.store';
@@ -50,6 +52,19 @@ describe('AppShell, WorkspaceSwitcher, Health & Theme', () => {
 
   function seedSession() {
     vi.spyOn(authApi, 'getMe').mockResolvedValue(userProfile);
+    vi.spyOn(taskApi, 'listTasks').mockResolvedValue({
+      items: [],
+      meta: {
+        page: 1,
+        limit: 20,
+        total: 0,
+        totalPages: 0,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+    vi.spyOn(sprintApi, 'listSprints').mockResolvedValue([]);
+    vi.spyOn(workspaceApi, 'getWorkspace').mockResolvedValue({ ...wsCore, members: [] });
     useAuthStore.getState().setSession({
       user: userProfile,
       tokens: {
@@ -117,7 +132,7 @@ describe('AppShell, WorkspaceSwitcher, Health & Theme', () => {
       slug: 'core-platform',
       description: null,
     });
-    expect(await screen.findByRole('heading', { name: 'Core Platform' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Tasks & Board' })).toBeInTheDocument();
     expect(useWorkspaceStore.getState().activeWorkspaceId).toBe('ws-1');
   });
 
@@ -149,7 +164,7 @@ describe('AppShell, WorkspaceSwitcher, Health & Theme', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Core Platform' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Tasks & Board' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Switch workspace (Core Platform)' }));
     await user.click(screen.getByRole('button', { name: 'Create workspace' }));
@@ -180,15 +195,14 @@ describe('AppShell, WorkspaceSwitcher, Health & Theme', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Core Platform' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Tasks & Board' })).toBeInTheDocument();
     expect(useWorkspaceStore.getState().activeWorkspaceId).toBe('ws-1');
 
     await user.click(screen.getByRole('button', { name: 'Switch workspace (Core Platform)' }));
     await user.click(screen.getByRole('option', { name: /Mobile Apps/i }));
 
     expect(useWorkspaceStore.getState().activeWorkspaceId).toBe('ws-2');
-    expect(await screen.findByRole('heading', { name: 'Mobile Apps' })).toBeInTheDocument();
-    expect(screen.getByText('Role: member')).toBeInTheDocument();
+    expect(await screen.findByText(/Mobile Apps · 0 tasks/i)).toBeInTheDocument();
   });
 
   it('toggles sidebar collapse, mobile navigation drawer, and dark theme', async () => {
@@ -205,7 +219,7 @@ describe('AppShell, WorkspaceSwitcher, Health & Theme', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Core Platform' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Tasks & Board' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
     expect(useUiStore.getState().sidebarCollapsed).toBe(true);

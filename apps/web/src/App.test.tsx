@@ -5,6 +5,8 @@ import { App } from './App';
 import { authApi } from './lib/auth-api';
 import { healthApi } from './lib/health-api';
 import { queryClient } from './lib/query-client';
+import { sprintApi } from './lib/sprint-api';
+import { taskApi } from './lib/task-api';
 import { workspaceApi } from './lib/workspace-api';
 import { useAuthStore } from './stores/auth.store';
 import { useUiStore } from './stores/ui.store';
@@ -63,6 +65,30 @@ describe('App bootstrap & routing', () => {
       version: '0.1.0',
       services: { api: 'up', database: 'up' },
     });
+    vi.spyOn(taskApi, 'listTasks').mockResolvedValue({
+      items: [],
+      meta: {
+        page: 1,
+        limit: 20,
+        total: 0,
+        totalPages: 0,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+    vi.spyOn(sprintApi, 'listSprints').mockResolvedValue([]);
+    vi.spyOn(workspaceApi, 'getWorkspace').mockResolvedValue({
+      id: 'ws-1',
+      name: 'Core Platform',
+      slug: 'core-platform',
+      description: 'Platform engineering workspace',
+      createdById: 'user-1',
+      role: 'admin',
+      memberCount: 3,
+      createdAt: '2026-12-20T12:00:00.000Z',
+      updatedAt: '2026-12-20T12:00:00.000Z',
+      members: [],
+    });
 
     useAuthStore.getState().setSession({
       user: userProfile,
@@ -76,7 +102,8 @@ describe('App bootstrap & routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Core Platform' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Tasks & Board' })).toBeInTheDocument();
+    expect(screen.getByText(/Core Platform · 0 tasks/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Tasks & Board' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sprints' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Analytics' })).toBeInTheDocument();
