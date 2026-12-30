@@ -15,6 +15,14 @@ enum WorkspaceRole {
   @@map("workspace_role")
 }
 
+enum SprintStatus {
+  planned
+  active
+  completed
+
+  @@map("sprint_status")
+}
+
 model User {
   id                   String            @id @default(uuid()) @db.Uuid
   email                String            @unique
@@ -54,6 +62,7 @@ model Workspace {
   updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdBy   User?             @relation("WorkspaceCreator", fields: [createdById], references: [id], onDelete: SetNull)
   members     WorkspaceMember[]
+  sprints     Sprint[]
 
   @@index([createdById])
   @@map("workspaces")
@@ -73,4 +82,22 @@ model WorkspaceMember {
   @@index([userId])
   @@index([workspaceId, role])
   @@map("workspace_members")
+}
+
+model Sprint {
+  id          String       @id @default(uuid()) @db.Uuid
+  workspaceId String       @map("workspace_id") @db.Uuid
+  name        String
+  goal        String?
+  status      SprintStatus @default(planned)
+  startDate   DateTime?    @map("start_date") @db.Timestamptz(6)
+  endDate     DateTime?    @map("end_date") @db.Timestamptz(6)
+  completedAt DateTime?    @map("completed_at") @db.Timestamptz(6)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([workspaceId, status])
+  @@map("sprints")
 }
