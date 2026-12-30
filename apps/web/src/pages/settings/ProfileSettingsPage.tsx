@@ -1,14 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Layers, LogOut } from 'lucide-react';
+import { ArrowLeft, LogOut } from 'lucide-react';
 import { Link } from 'react-router';
 import { AuthErrorBanner } from '../../components/auth/AuthErrorBanner';
 import { ChangePasswordForm } from '../../components/settings/ChangePasswordForm';
 import { ProfileInfoForm } from '../../components/settings/ProfileInfoForm';
+import { CadenceLogo } from '../../components/ui/CadenceLogo';
 import { ThemeToggleButton } from '../../components/ui/ThemeToggleButton';
 import { authApi } from '../../lib/auth-api';
 import { useAuthStore } from '../../stores/auth.store';
 
-export function ProfileSettingsPage() {
+export interface ProfileSettingsPageProps {
+  embedded?: boolean;
+}
+
+export function ProfileSettingsPage({ embedded = false }: ProfileSettingsPageProps) {
   const storedUser = useAuthStore((state) => state.user);
 
   const {
@@ -23,6 +28,60 @@ export function ProfileSettingsPage() {
     initialData: storedUser ?? undefined,
   });
 
+  const content = (
+    <div className={embedded ? 'mx-auto max-w-2xl py-2' : 'mx-auto max-w-2xl px-4 py-8'}>
+      <div className="mb-6">
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          Profile Settings
+        </h1>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          Manage your personal details, avatar preview, and password.
+        </p>
+      </div>
+
+      <div className="space-y-6">
+        {isPending && !profile ? (
+          <section
+            aria-label="Loading profile"
+            className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="h-5 w-40 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
+            <div className="flex items-center gap-4">
+              <div className="h-16 w-16 animate-pulse rounded-full bg-slate-200 dark:bg-slate-800" />
+              <div className="space-y-2">
+                <div className="h-4 w-32 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
+                <div className="h-3 w-44 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
+              </div>
+            </div>
+            <div className="h-10 w-full animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800/70" />
+            <div className="h-10 w-full animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800/70" />
+          </section>
+        ) : isError && !profile ? (
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <AuthErrorBanner
+              message={error instanceof Error ? error.message : 'Unable to load profile.'}
+            />
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="inline-flex h-9 items-center rounded-lg bg-indigo-600 px-3.5 text-sm font-medium text-white hover:bg-indigo-700"
+            >
+              Retry
+            </button>
+          </div>
+        ) : profile ? (
+          <ProfileInfoForm profile={profile} />
+        ) : null}
+
+        <ChangePasswordForm />
+      </div>
+    </div>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
@@ -32,9 +91,7 @@ export function ProfileSettingsPage() {
               to="/"
               className="inline-flex items-center gap-2.5 font-semibold tracking-tight text-slate-900 transition-opacity hover:opacity-80 dark:text-slate-100"
             >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white">
-                <Layers className="h-4 w-4" aria-hidden="true" />
-              </span>
+              <CadenceLogo size="md" />
               <span>Cadence</span>
             </Link>
             <span className="hidden text-slate-300 sm:inline dark:text-slate-700">/</span>
@@ -64,53 +121,7 @@ export function ProfileSettingsPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-2xl px-4 py-8">
-        <div className="mb-6">
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-            Profile Settings
-          </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Manage your personal details, avatar preview, and password.
-          </p>
-        </div>
-
-        <div className="space-y-6">
-          {isPending && !profile ? (
-            <section
-              aria-label="Loading profile"
-              className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
-            >
-              <div className="h-5 w-40 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
-              <div className="flex items-center gap-4">
-                <div className="h-16 w-16 animate-pulse rounded-full bg-slate-200 dark:bg-slate-800" />
-                <div className="space-y-2">
-                  <div className="h-4 w-32 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
-                  <div className="h-3 w-44 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
-                </div>
-              </div>
-              <div className="h-10 w-full animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800/70" />
-              <div className="h-10 w-full animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800/70" />
-            </section>
-          ) : isError && !profile ? (
-            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <AuthErrorBanner
-                message={error instanceof Error ? error.message : 'Unable to load profile.'}
-              />
-              <button
-                type="button"
-                onClick={() => void refetch()}
-                className="inline-flex h-9 items-center rounded-lg bg-indigo-600 px-3.5 text-sm font-medium text-white hover:bg-indigo-700"
-              >
-                Retry
-              </button>
-            </div>
-          ) : profile ? (
-            <ProfileInfoForm profile={profile} />
-          ) : null}
-
-          <ChangePasswordForm />
-        </div>
-      </main>
+      <main>{content}</main>
     </div>
   );
 }

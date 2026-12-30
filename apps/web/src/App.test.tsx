@@ -3,14 +3,20 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { authApi } from './lib/auth-api';
+import { healthApi } from './lib/health-api';
+import { queryClient } from './lib/query-client';
+import { workspaceApi } from './lib/workspace-api';
 import { useAuthStore } from './stores/auth.store';
 import { useUiStore } from './stores/ui.store';
+import { useWorkspaceStore } from './stores/workspace.store';
 
 describe('App bootstrap & routing', () => {
   beforeEach(() => {
     localStorage.clear();
+    queryClient.clear();
     useAuthStore.getState().clearSession();
-    useUiStore.setState({ theme: 'light' });
+    useWorkspaceStore.getState().clearWorkspace();
+    useUiStore.setState({ theme: 'light', sidebarCollapsed: false });
     document.documentElement.classList.remove('dark');
     window.history.pushState({}, '', '/');
   });
@@ -26,7 +32,7 @@ describe('App bootstrap & routing', () => {
     expect(screen.getByText('Cadence')).toBeInTheDocument();
   });
 
-  it('renders authenticated bootstrap view when a valid session exists', async () => {
+  it('renders authenticated app shell and active workspace overview when a valid session exists', async () => {
     const userProfile = {
       id: 'user-1',
       email: 'alice@cadence.dev',
@@ -37,6 +43,26 @@ describe('App bootstrap & routing', () => {
     };
 
     vi.spyOn(authApi, 'getMe').mockResolvedValue(userProfile);
+    vi.spyOn(workspaceApi, 'listWorkspaces').mockResolvedValue([
+      {
+        id: 'ws-1',
+        name: 'Core Platform',
+        slug: 'core-platform',
+        description: 'Platform engineering workspace',
+        createdById: 'user-1',
+        role: 'admin',
+        memberCount: 3,
+        createdAt: '2026-12-20T12:00:00.000Z',
+        updatedAt: '2026-12-20T12:00:00.000Z',
+      },
+    ]);
+    vi.spyOn(healthApi, 'getHealth').mockResolvedValue({
+      status: 'ok',
+      timestamp: '2026-12-28T12:00:00.000Z',
+      uptime: 120,
+      version: '0.1.0',
+      services: { api: 'up', database: 'up' },
+    });
 
     useAuthStore.getState().setSession({
       user: userProfile,
@@ -50,9 +76,14 @@ describe('App bootstrap & routing', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Cadence' })).toBeInTheDocument();
-    expect(screen.getByText(/Signed in as Alice Johnson/i)).toBeInTheDocument();
-    expect(screen.getByText('http://localhost:3001/api/v1')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Core Platform' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Tasks & Board' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sprints' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Analytics' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Workspace Settings' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'System health: API & DB Online' }),
+    ).toBeInTheDocument();
   });
 
   it('toggles theme state in Zustand UI store and updates document root class', async () => {

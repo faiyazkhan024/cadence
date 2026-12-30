@@ -41,3 +41,27 @@ export type {
   HealthStatus,
   ServiceStatus,
 } from './health.types';
+
+export { WORKSPACE_ROLE, WORKSPACE_ROLES } from './workspace.types';
+export type {
+  AddWorkspaceMemberRequest,
+  CreateWorkspaceRequest,
+  DeleteWorkspaceResponse,
+  RemoveWorkspaceMemberResponse,
+  UpdateWorkspaceMemberRoleRequest,
+  UpdateWorkspaceRequest,
+  Workspace,
+  WorkspaceDetail,
+  WorkspaceMemberProfile,
+  WorkspaceRole,
+  WorkspaceSummary,
+} from './workspace.types';
+
+export {
+  isValidWorkspaceSlug,
+  isWorkspaceRole,
+  normalizeWorkspaceName,
+  normalizeWorkspaceSlug,
+  slugifyWorkspaceName,
+  WORKSPACE_VALIDATION,
+} from './workspace.validation';
