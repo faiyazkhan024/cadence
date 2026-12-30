@@ -23,6 +23,57 @@ enum SprintStatus {
   @@map("sprint_status")
 }
 
+enum TaskStatus {
+  backlog
+  todo
+  in_progress
+  in_review
+  completed
+  cancelled
+
+  @@map("task_status")
+}
+
+enum TaskPriority {
+  low
+  medium
+  high
+  critical
+
+  @@map("task_priority")
+}
+
+enum TaskCategory {
+  feature
+  bug
+  improvement
+  chore
+  docs
+
+  @@map("task_category")
+}
+
+enum TaskActivityAction {
+  created
+  updated
+  status_changed
+  priority_changed
+  assignee_changed
+  sprint_changed
+  archived
+  restored
+  deleted
+  subtask_added
+  subtask_completed
+  subtask_reopened
+  subtask_deleted
+  comment_added
+  comment_updated
+  comment_deleted
+
+  @@map("task_activity_action")
+}
+
 model User {
   id                   String            @id @default(uuid()) @db.Uuid
   email                String            @unique
@@ -34,6 +85,10 @@ model User {
   refreshTokens        RefreshToken[]
   createdWorkspaces    Workspace[]       @relation("WorkspaceCreator")
   workspaceMemberships WorkspaceMember[]
+  assignedTasks        Task[]            @relation("TaskAssignee")
+  reportedTasks        Task[]            @relation("TaskReporter")
+  taskComments         TaskComment[]     @relation("CommentAuthor")
+  taskActivities       TaskActivity[]    @relation("TaskActivityActor")
 
   @@map("users")
 }
@@ -63,6 +118,7 @@ model Workspace {
   createdBy   User?             @relation("WorkspaceCreator", fields: [createdById], references: [id], onDelete: SetNull)
   members     WorkspaceMember[]
   sprints     Sprint[]
+  tasks       Task[]
 
   @@index([createdById])
   @@map("workspaces")
@@ -96,8 +152,92 @@ model Sprint {
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
   workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  tasks       Task[]
 
   @@index([workspaceId])
   @@index([workspaceId, status])
   @@map("sprints")
+}
+
+model Task {
+  id             String         @id @default(uuid()) @db.Uuid
+  workspaceId    String         @map("workspace_id") @db.Uuid
+  sprintId       String?        @map("sprint_id") @db.Uuid
+  assigneeId     String?        @map("assignee_id") @db.Uuid
+  reporterId     String?        @map("reporter_id") @db.Uuid
+  title          String
+  description    String?
+  status         TaskStatus     @default(backlog)
+  priority       TaskPriority   @default(medium)
+  category       TaskCategory   @default(feature)
+  tags           String[]       @default([])
+  estimatedHours Float?         @map("estimated_hours")
+  actualHours    Float?         @map("actual_hours")
+  dueDate        DateTime?      @map("due_date") @db.Timestamptz(6)
+  completedAt    DateTime?      @map("completed_at") @db.Timestamptz(6)
+  position       Int            @default(0)
+  isArchived     Boolean        @default(false) @map("is_archived")
+  deletedAt      DateTime?      @map("deleted_at") @db.Timestamptz(6)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  workspace      Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  sprint         Sprint?        @relation(fields: [sprintId], references: [id], onDelete: SetNull)
+  assignee       User?          @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  reporter       User?          @relation("TaskReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  subtasks       Subtask[]
+  comments       TaskComment[]
+  activities     TaskActivity[]
+
+  @@index([workspaceId, deletedAt, isArchived])
+  @@index([workspaceId, status, position])
+  @@index([workspaceId, sprintId])
+  @@index([workspaceId, assigneeId])
+  @@index([workspaceId, priority])
+  @@index([workspaceId, category])
+  @@map("tasks")
+}
+
+model Subtask {
+  id          String   @id @default(uuid()) @db.Uuid
+  taskId      String   @map("task_id") @db.Uuid
+  title       String
+  isCompleted Boolean  @default(false) @map("is_completed")
+  position    Int      @default(0)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, position])
+  @@map("subtasks")
+}
+
+model TaskComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  taskId    String   @map("task_id") @db.Uuid
+  authorId  String?  @map("author_id") @db.Uuid
+  body      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author    User?    @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+  @@map("task_comments")
+}
+
+model TaskActivity {
+  id        String             @id @default(uuid()) @db.Uuid
+  taskId    String             @map("task_id") @db.Uuid
+  actorId   String?            @map("actor_id") @db.Uuid
+  action    TaskActivityAction
+  field     String?
+  oldValue  String?            @map("old_value")
+  newValue  String?            @map("new_value")
+  metadata  Json?
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  task      Task               @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor     User?              @relation("TaskActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+  @@map("task_activities")
 }
