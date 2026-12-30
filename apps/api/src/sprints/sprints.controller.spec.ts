@@ -309,7 +309,12 @@ function createInMemoryPrismaMock() {
     }),
   };
 
-  const txClient = { user, refreshToken, workspace, workspaceMember, sprint };
+  const task = {
+    findMany: jest.fn(async () => []),
+    updateMany: jest.fn(async () => ({ count: 0 })),
+  };
+
+  const txClient = { user, refreshToken, workspace, workspaceMember, sprint, task };
 
   return {
     $queryRaw: jest.fn(async () => [{ '?column?': 1 }]),
@@ -320,6 +325,7 @@ function createInMemoryPrismaMock() {
     workspace,
     workspaceMember,
     sprint,
+    task,
     $transaction: jest.fn(async (cb: (tx: typeof txClient) => Promise<unknown>) => cb(txClient)),
     clear: () => {
       users.clear();

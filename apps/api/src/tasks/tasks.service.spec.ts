@@ -1,0 +1,239 @@
+import {
+  TASK_ACTIVITY_ACTION,
+  TASK_CATEGORY,
+  TASK_FILTER_TOKENS,
+  TASK_PRIORITY,
+  TASK_STATUS,
+} from '@cadence/shared-types';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import type { PrismaService } from '../prisma/prisma.service';
+import { TasksService } from './tasks.service';
+
+describe('TasksService', () => {
+  const now = new Date('2026-12-30T09:30:00.000Z');
+
+  let prismaMock: {
+    task: {
+      findMany: jest.Mock;
+      count: jest.Mock;
+      findFirst: jest.Mock;
+      findUniqueOrThrow: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+    };
+    sprint: { findFirst: jest.Mock };
+    workspaceMember: { findUnique: jest.Mock };
+    taskActivity: { create: jest.Mock };
+    $transaction: jest.Mock;
+  };
+  let service: TasksService;
+
+  const sampleUser = {
+    id: 'user-1',
+    email: 'alice@cadence.dev',
+    name: 'Alice Johnson',
+    avatarUrl: null,
+  };
+
+  const makeTaskRecord = (
+    overrides: Partial<{
+      id: string;
+      workspaceId: string;
+      sprintId: string | null;
+      assigneeId: string | null;
+      reporterId: string | null;
+      title: string;
+      description: string | null;
+      status: 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'completed' | 'cancelled';
+      priority: 'low' | 'medium' | 'high' | 'critical';
+      category: 'feature' | 'bug' | 'improvement' | 'chore' | 'docs';
+      tags: string[];
+      estimatedHours: number | null;
+      actualHours: number | null;
+      dueDate: Date | null;
+      completedAt: Date | null;
+      position: number;
+      isArchived: boolean;
+      deletedAt: Date | null;
+      createdAt: Date;
+      updatedAt: Date;
+    }> = {},
+  ) => ({
+    id: 'task-1',
+    workspaceId: 'ws-1',
+    sprintId: null,
+    assigneeId: 'user-1',
+    reporterId: 'user-1',
+    title: 'Implement Task API',
+    description: 'CRUD endpoints',
+    status: TASK_STATUS.TODO,
+    priority: TASK_PRIORITY.HIGH,
+    category: TASK_CATEGORY.FEATURE,
+    tags: ['api'],
+    estimatedHours: 4,
+    actualHours: null,
+    dueDate: null,
+    completedAt: null,
+    position: 0,
+    isArchived: false,
+    deletedAt: null,
+    createdAt: now,
+    updatedAt: now,
+    assignee: sampleUser,
+    reporter: sampleUser,
+    sprint: null,
+    subtasks: [{ isCompleted: true }, { isCompleted: false }],
+    _count: { comments: 2 },
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    prismaMock = {
+      task: {
+        findMany: jest.fn(),
+        count: jest.fn(),
+        findFirst: jest.fn(),
+        findUniqueOrThrow: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+      },
+      sprint: { findFirst: jest.fn() },
+      workspaceMember: { findUnique: jest.fn() },
+      taskActivity: { create: jest.fn() },
+      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)),
+    };
+
+    service = new TasksService(prismaMock as unknown as PrismaService);
+  });
+
+  it('lists paginated tasks with search, multi-filters, and sentinel tokens', async () => {
+    prismaMock.task.findMany.mockResolvedValue([makeTaskRecord()]);
+    prismaMock.task.count.mockResolvedValue(25);
+
+    const result = await service.list('ws-1', {
+      page: 2,
+      limit: 10,
+      search: 'Kanban',
+      status: [TASK_STATUS.TODO, TASK_STATUS.IN_PROGRESS],
+      priority: [TASK_PRIORITY.HIGH],
+      category: [TASK_CATEGORY.FEATURE],
+      tag: 'api',
+      assigneeId: TASK_FILTER_TOKENS.UNASSIGNED_USER,
+      sprintId: TASK_FILTER_TOKENS.BACKLOG_SPRINT,
+      includeArchived: false,
+      sortBy: 'dueDate',
+      sortOrder: 'asc',
+    });
+
+    expect(result.meta).toEqual({
+      page: 2,
+      limit: 10,
+      total: 25,
+      totalPages: 3,
+      hasNextPage: true,
+      hasPreviousPage: true,
+    });
+    expect(result.items[0]).toMatchObject({
+      subtaskCount: 2,
+      completedSubtaskCount: 1,
+      commentCount: 2,
+    });
+
+    expect(prismaMock.task.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        skip: 10,
+        take: 10,
+        orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
+        where: expect.objectContaining({
+          workspaceId: 'ws-1',
+          deletedAt: null,
+          isArchived: false,
+          assigneeId: null,
+          sprintId: null,
+          status: { in: ['todo', 'in_progress'] },
+        }),
+      }),
+    );
+  });
+
+  it('validates sprint/assignee membership on create and logs initial activity', async () => {
+    prismaMock.sprint.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      service.create('ws-1', 'user-1', {
+        title: 'Bad Sprint',
+        sprintId: 'sp-other',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    prismaMock.workspaceMember.findUnique.mockResolvedValueOnce(null);
+    await expect(
+      service.create('ws-1', 'user-1', {
+        title: 'Bad Assignee',
+        assigneeId: 'user-outsider',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    prismaMock.task.findFirst.mockResolvedValueOnce({ position: 2 });
+    prismaMock.task.create.mockResolvedValue(makeTaskRecord({ position: 3 }));
+
+    const created = await service.create('ws-1', 'user-1', {
+      title: '  New Task  ',
+      tags: ['API', 'api'],
+    });
+
+    expect(created.position).toBe(3);
+    expect(prismaMock.taskActivity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: TASK_ACTIVITY_ACTION.CREATED,
+        actorId: 'user-1',
+      }),
+    });
+  });
+
+  it('updates task status, tracks completedAt, and records field activity diffs', async () => {
+    prismaMock.task.findFirst.mockResolvedValue(
+      makeTaskRecord({ status: TASK_STATUS.IN_PROGRESS, completedAt: null }),
+    );
+    prismaMock.task.update.mockResolvedValue(
+      makeTaskRecord({ status: TASK_STATUS.COMPLETED, completedAt: now }),
+    );
+
+    const updated = await service.update('ws-1', 'user-1', 'task-1', {
+      status: TASK_STATUS.COMPLETED,
+      priority: TASK_PRIORITY.CRITICAL,
+    });
+
+    expect(updated.status).toBe('completed');
+    expect(prismaMock.taskActivity.create).toHaveBeenCalledTimes(2);
+    expect(prismaMock.taskActivity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: TASK_ACTIVITY_ACTION.STATUS_CHANGED,
+        field: 'status',
+        oldValue: 'in_progress',
+        newValue: 'completed',
+      }),
+    });
+  });
+
+  it('archives, restores, and soft-deletes tasks while recording activity', async () => {
+    prismaMock.task.findFirst.mockResolvedValueOnce(makeTaskRecord({ isArchived: false }));
+    prismaMock.task.update.mockResolvedValueOnce(makeTaskRecord({ isArchived: true }));
+
+    const archived = await service.archive('ws-1', 'user-1', 'task-1');
+    expect(archived.task.isArchived).toBe(true);
+
+    prismaMock.task.findFirst.mockResolvedValueOnce(makeTaskRecord({ isArchived: true }));
+    prismaMock.task.update.mockResolvedValueOnce(makeTaskRecord({ isArchived: false }));
+
+    const restored = await service.restore('ws-1', 'user-1', 'task-1');
+    expect(restored.task.isArchived).toBe(false);
+
+    prismaMock.task.findFirst.mockResolvedValueOnce(makeTaskRecord());
+    prismaMock.task.update.mockResolvedValueOnce(makeTaskRecord({ deletedAt: now }));
+
+    await expect(service.remove('ws-1', 'user-1', 'task-1')).resolves.toEqual({ deleted: true });
+
+    prismaMock.task.findFirst.mockResolvedValueOnce(null);
+    await expect(service.getById('ws-1', 'task-missing')).rejects.toThrow(NotFoundException);
+  });
+});
