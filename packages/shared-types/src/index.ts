@@ -65,3 +65,25 @@ export {
   slugifyWorkspaceName,
   WORKSPACE_VALIDATION,
 } from './workspace.validation';
+
+export { SPRINT_STATUS, SPRINT_STATUSES } from './sprint.types';
+export type {
+  CompleteSprintRequest,
+  CompleteSprintResponse,
+  CreateSprintRequest,
+  DeleteSprintResponse,
+  ListSprintsQuery,
+  Sprint,
+  SprintStatus,
+  SprintSummary,
+  UpdateSprintRequest,
+} from './sprint.types';
+
+export {
+  canTransitionSprintStatus,
+  isSprintStatus,
+  isValidSprintDateRange,
+  normalizeSprintGoal,
+  normalizeSprintName,
+  SPRINT_VALIDATION,
+} from './sprint.validation';
