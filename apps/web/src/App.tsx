@@ -12,6 +12,7 @@ import { ProfileSettingsPage } from './pages/settings/ProfileSettingsPage';
 import { WorkspaceOverviewPage } from './pages/workspace/WorkspaceOverviewPage';
 import { WorkspaceSectionPlaceholder } from './pages/workspace/WorkspaceSectionPlaceholder';
 import { WorkspaceSettingsPage } from './pages/workspace/WorkspaceSettingsPage';
+import { SprintsPage } from './pages/workspace/SprintsPage';
 import { useUiStore } from './stores/ui.store';
 
 export function App() {
@@ -36,15 +37,7 @@ export function App() {
           <Route element={<ProtectedRoute />}>
             <Route element={<AppShell />}>
               <Route path="/" element={<WorkspaceOverviewPage />} />
-              <Route
-                path="/sprints"
-                element={
-                  <WorkspaceSectionPlaceholder
-                    title="Sprints"
-                    description="Sprint cycles and rollover workflows will be implemented in the Sprints feature."
-                  />
-                }
-              />
+              <Route path="/sprints" element={<SprintsPage />} />
               <Route
                 path="/analytics"
                 element={
