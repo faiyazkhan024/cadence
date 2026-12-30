@@ -5,6 +5,7 @@ import {
   normalizeSprintName,
   SPRINT_STATUS,
   SPRINT_VALIDATION,
+  TASK_STATUS,
   type CompleteSprintResponse,
   type DeleteSprintResponse,
   type SprintStatus,
@@ -22,7 +23,7 @@ import type { CompleteSprintDto } from './dto/complete-sprint.dto';
 import type { CreateSprintDto } from './dto/create-sprint.dto';
 import type { ListSprintsQueryDto } from './dto/list-sprints-query.dto';
 import type { UpdateSprintDto } from './dto/update-sprint.dto';
-import { toSprintSummary } from './mappers/sprint.mapper';
+import { toSprintSummary, type SprintTaskCounts } from './mappers/sprint.mapper';
 
 const STATUS_SORT_ORDER: Record<SprintStatus, number> = {
   active: 0,
@@ -47,12 +48,19 @@ export class SprintsService {
       (a, b) => STATUS_SORT_ORDER[a.status] - STATUS_SORT_ORDER[b.status],
     );
 
-    return sorted.map((sprint) => toSprintSummary(sprint));
+    const countsBySprint = await this.loadSprintTaskCounts(
+      this.prisma,
+      workspaceId,
+      sorted.map((s) => s.id),
+    );
+
+    return sorted.map((sprint) => toSprintSummary(sprint, countsBySprint.get(sprint.id)));
   }
 
   async getById(workspaceId: string, sprintId: string): Promise<SprintSummary> {
     const sprint = await this.findWorkspaceSprintOrThrow(workspaceId, sprintId);
-    return toSprintSummary(sprint);
+    const countsBySprint = await this.loadSprintTaskCounts(this.prisma, workspaceId, [sprint.id]);
+    return toSprintSummary(sprint, countsBySprint.get(sprint.id));
   }
 
   async create(workspaceId: string, dto: CreateSprintDto): Promise<SprintSummary> {
@@ -181,7 +189,8 @@ export class SprintsService {
         },
       });
 
-      return toSprintSummary(updated);
+      const countsBySprint = await this.loadSprintTaskCounts(tx, workspaceId, [updated.id]);
+      return toSprintSummary(updated, countsBySprint.get(updated.id));
     });
   }
 
@@ -244,8 +253,20 @@ export class SprintsService {
         }
       }
 
-      // Step 29/30 will add the Task table and wire incomplete-task rollover updates here.
-      const rolledOverTaskCount = 0;
+      const rolloverResult = await tx.task.updateMany({
+        where: {
+          workspaceId,
+          sprintId: sprint.id,
+          deletedAt: null,
+          status: {
+            notIn: [TASK_STATUS.COMPLETED, TASK_STATUS.CANCELLED],
+          },
+        },
+        data: {
+          sprintId: targetSprintId,
+        },
+      });
+      const rolledOverTaskCount = rolloverResult.count;
 
       const completedAt = new Date();
       const updated = await tx.sprint.update({
@@ -257,12 +278,55 @@ export class SprintsService {
         },
       });
 
+      const countsBySprint = await this.loadSprintTaskCounts(tx, workspaceId, [updated.id]);
+
       return {
-        sprint: toSprintSummary(updated),
+        sprint: toSprintSummary(updated, countsBySprint.get(updated.id)),
         rolledOverTaskCount,
         targetSprintId,
       };
     });
+  }
+
+  private async loadSprintTaskCounts(
+    client: PrismaService | Prisma.TransactionClient,
+    workspaceId: string,
+    sprintIds: string[],
+  ): Promise<Map<string, SprintTaskCounts>> {
+    const counts = new Map<string, SprintTaskCounts>();
+    if (sprintIds.length === 0) {
+      return counts;
+    }
+
+    const tasks = await client.task.findMany({
+      where: {
+        workspaceId,
+        sprintId: { in: sprintIds },
+        deletedAt: null,
+      },
+      select: {
+        sprintId: true,
+        status: true,
+      },
+    });
+
+    for (const row of tasks) {
+      if (!row.sprintId) continue;
+      const entry = counts.get(row.sprintId) ?? {
+        totalTasks: 0,
+        completedTasks: 0,
+        incompleteTasks: 0,
+      };
+      entry.totalTasks += 1;
+      if (row.status === TASK_STATUS.COMPLETED) {
+        entry.completedTasks += 1;
+      } else if (row.status !== TASK_STATUS.CANCELLED) {
+        entry.incompleteTasks += 1;
+      }
+      counts.set(row.sprintId, entry);
+    }
+
+    return counts;
   }
 
   private async findWorkspaceSprintOrThrow(workspaceId: string, sprintId: string): Promise<Sprint> {

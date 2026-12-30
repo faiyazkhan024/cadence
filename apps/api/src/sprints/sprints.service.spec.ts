@@ -14,6 +14,10 @@ describe('SprintsService', () => {
       update: jest.Mock;
       delete: jest.Mock;
     };
+    task: {
+      findMany: jest.Mock;
+      updateMany: jest.Mock;
+    };
     $transaction: jest.Mock;
   };
   let service: SprintsService;
@@ -53,6 +57,10 @@ describe('SprintsService', () => {
         create: jest.fn(),
         update: jest.fn(),
         delete: jest.fn(),
+      },
+      task: {
+        findMany: jest.fn(async () => []),
+        updateMany: jest.fn(async () => ({ count: 0 })),
       },
       $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)),
     };

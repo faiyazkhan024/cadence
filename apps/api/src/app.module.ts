@@ -6,6 +6,7 @@ import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { SprintsModule } from './sprints/sprints.module';
 import { SupabaseModule } from './supabase/supabase.module';
+import { TasksModule } from './tasks/tasks.module';
 import { UsersModule } from './users/users.module';
 import { WorkspacesModule } from './workspaces/workspaces.module';
 
@@ -22,6 +23,7 @@ import { WorkspacesModule } from './workspaces/workspaces.module';
     UsersModule,
     WorkspacesModule,
     SprintsModule,
+    TasksModule,
     HealthModule,
   ],
 })

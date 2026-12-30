@@ -5,6 +5,8 @@ import { App } from '../../App';
 import { authApi } from '../../lib/auth-api';
 import { healthApi } from '../../lib/health-api';
 import { queryClient } from '../../lib/query-client';
+import { sprintApi } from '../../lib/sprint-api';
+import { taskApi } from '../../lib/task-api';
 import { workspaceApi } from '../../lib/workspace-api';
 import { useAuthStore } from '../../stores/auth.store';
 import { useUiStore } from '../../stores/ui.store';
@@ -105,6 +107,22 @@ describe('Auth UI Flows (Login, Register, Protected Routes & Profile)', () => {
       uptime: 45,
       services: { api: 'up', database: 'up' },
     });
+    vi.spyOn(taskApi, 'listTasks').mockResolvedValue({
+      items: [],
+      meta: {
+        page: 1,
+        limit: 20,
+        total: 0,
+        totalPages: 0,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+    vi.spyOn(sprintApi, 'listSprints').mockResolvedValue([]);
+    vi.spyOn(workspaceApi, 'getWorkspace').mockResolvedValue({
+      ...sampleWorkspace,
+      members: [],
+    });
 
     render(<App />);
 
@@ -116,7 +134,7 @@ describe('Auth UI Flows (Login, Register, Protected Routes & Profile)', () => {
     await user.type(screen.getByLabelText('Password'), 'Password123');
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
-    expect(await screen.findByRole('heading', { name: 'Core Platform' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Tasks & Board' })).toBeInTheDocument();
     expect(screen.getByText('Alice Johnson')).toBeInTheDocument();
   });
 });

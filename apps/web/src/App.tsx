@@ -9,10 +9,10 @@ import { queryClient } from './lib/query-client';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
 import { ProfileSettingsPage } from './pages/settings/ProfileSettingsPage';
-import { WorkspaceOverviewPage } from './pages/workspace/WorkspaceOverviewPage';
+import { SprintsPage } from './pages/workspace/SprintsPage';
 import { WorkspaceSectionPlaceholder } from './pages/workspace/WorkspaceSectionPlaceholder';
 import { WorkspaceSettingsPage } from './pages/workspace/WorkspaceSettingsPage';
-import { SprintsPage } from './pages/workspace/SprintsPage';
+import { WorkspaceTasksPage } from './pages/workspace/WorkspaceTasksPage';
 import { useUiStore } from './stores/ui.store';
 
 export function App() {
@@ -36,7 +36,7 @@ export function App() {
           </Route>
           <Route element={<ProtectedRoute />}>
             <Route element={<AppShell />}>
-              <Route path="/" element={<WorkspaceOverviewPage />} />
+              <Route path="/" element={<WorkspaceTasksPage />} />
               <Route path="/sprints" element={<SprintsPage />} />
               <Route
                 path="/analytics"
