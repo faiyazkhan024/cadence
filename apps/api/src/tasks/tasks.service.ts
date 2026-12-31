@@ -4,20 +4,28 @@ import {
   normalizeTaskDescription,
   normalizeTaskTags,
   normalizeTaskTitle,
+  SPRINT_STATUS,
   TASK_ACTIVITY_ACTION,
+  TASK_CATEGORIES,
   TASK_FILTER_TOKENS,
+  TASK_PRIORITIES,
   TASK_QUERY_DEFAULTS,
   TASK_STATUS,
+  TASK_STATUSES,
   WORKSPACE_ROLE,
   type ArchiveTaskResponse,
+  type BurndownPoint,
   type DeleteSubtaskResponse,
   type DeleteTaskCommentResponse,
   type DeleteTaskResponse,
   type MoveTaskResponse,
   type PaginatedTasksResponse,
+  type SprintBurndown,
+  type SprintVelocityItem,
   type Subtask as SharedSubtask,
   type TaskActivity as SharedTaskActivity,
   type TaskActivityAction,
+  type TaskAnalyticsResponse,
   type TaskComment as SharedTaskComment,
   type TaskDetail,
   type TaskSortField,
@@ -30,13 +38,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma, Task } from '@prisma/client';
+import type { Prisma, Sprint, Task } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateSubtaskDto } from './dto/create-subtask.dto';
 import type { CreateTaskCommentDto } from './dto/create-task-comment.dto';
 import type { CreateTaskDto } from './dto/create-task.dto';
 import type { ListTasksQueryDto } from './dto/list-tasks-query.dto';
 import type { MoveTaskDto } from './dto/move-task.dto';
+import type { TaskAnalyticsQueryDto } from './dto/task-analytics-query.dto';
 import type { UpdateSubtaskDto } from './dto/update-subtask.dto';
 import type { UpdateTaskCommentDto } from './dto/update-task-comment.dto';
 import type { UpdateTaskDto } from './dto/update-task.dto';
@@ -52,6 +61,22 @@ import {
 } from './mappers/task.mapper';
 
 type TransactionClient = Prisma.TransactionClient;
+
+function roundMetric(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function toUtcDayStart(date: Date): Date {
+  return new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 0, 0, 0, 0),
+  );
+}
+
+function toUtcDayEnd(date: Date): Date {
+  return new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 23, 59, 59, 999),
+  );
+}
 
 @Injectable()
 export class TasksService {
@@ -118,6 +143,184 @@ export class TasksService {
         hasNextPage: page < totalPages,
         hasPreviousPage: page > 1,
       },
+    };
+  }
+
+  async getAnalytics(
+    workspaceId: string,
+    query: TaskAnalyticsQueryDto,
+  ): Promise<TaskAnalyticsResponse> {
+    const includeArchived = Boolean(query.includeArchived);
+    const requestedSprintId = query.sprintId ?? null;
+    const isSpecificSprintUuid =
+      requestedSprintId !== null && requestedSprintId !== TASK_FILTER_TOKENS.BACKLOG_SPRINT;
+
+    if (isSpecificSprintUuid) {
+      await this.assertValidSprint(this.prisma, workspaceId, requestedSprintId);
+    }
+
+    const baseWhere: Prisma.TaskWhereInput = {
+      workspaceId,
+      deletedAt: null,
+      ...(includeArchived ? {} : { isArchived: false }),
+      ...(requestedSprintId
+        ? {
+            sprintId:
+              requestedSprintId === TASK_FILTER_TOKENS.BACKLOG_SPRINT ? null : requestedSprintId,
+          }
+        : {}),
+    };
+
+    const now = new Date();
+    const sprintVelocityWhere: Prisma.TaskWhereInput = {
+      workspaceId,
+      deletedAt: null,
+      ...(includeArchived ? {} : { isArchived: false }),
+      sprintId: { not: null },
+    };
+
+    const [
+      totalsAgg,
+      completedAgg,
+      overdueTasks,
+      statusGroups,
+      priorityGroups,
+      categoryGroups,
+      sprints,
+      sprintGroups,
+    ] = await Promise.all([
+      this.prisma.task.aggregate({
+        where: baseWhere,
+        _count: { _all: true },
+        _sum: { estimatedHours: true, actualHours: true },
+      }),
+      this.prisma.task.aggregate({
+        where: { ...baseWhere, status: TASK_STATUS.COMPLETED },
+        _count: { _all: true },
+        _sum: { estimatedHours: true, actualHours: true },
+      }),
+      this.prisma.task.count({
+        where: {
+          ...baseWhere,
+          status: { notIn: [TASK_STATUS.COMPLETED, TASK_STATUS.CANCELLED] },
+          dueDate: { lt: now },
+        },
+      }),
+      this.prisma.task.groupBy({
+        by: ['status'],
+        where: baseWhere,
+        _count: { _all: true },
+      }),
+      this.prisma.task.groupBy({
+        by: ['priority'],
+        where: baseWhere,
+        _count: { _all: true },
+      }),
+      this.prisma.task.groupBy({
+        by: ['category'],
+        where: baseWhere,
+        _count: { _all: true },
+      }),
+      this.prisma.sprint.findMany({
+        where: { workspaceId },
+        orderBy: [{ startDate: 'asc' }, { createdAt: 'asc' }],
+      }),
+      this.prisma.task.groupBy({
+        by: ['sprintId', 'status'],
+        where: sprintVelocityWhere,
+        _count: { _all: true },
+        _sum: { estimatedHours: true, actualHours: true },
+      }),
+    ]);
+
+    const statusCounts = new Map(statusGroups.map((row) => [row.status, row._count._all]));
+    const priorityCounts = new Map(priorityGroups.map((row) => [row.priority, row._count._all]));
+    const categoryCounts = new Map(categoryGroups.map((row) => [row.category, row._count._all]));
+
+    const totalTasks = totalsAgg._count._all;
+    const completedTasks = completedAgg._count._all;
+    const inProgressTasks = statusCounts.get(TASK_STATUS.IN_PROGRESS) ?? 0;
+    const completionRate =
+      totalTasks === 0 ? 0 : Math.round((completedTasks / totalTasks) * 1000) / 10;
+
+    const velocityStats = new Map<
+      string,
+      { totalTasks: number; completedTasks: number; estimatedHours: number; actualHours: number }
+    >();
+
+    for (const row of sprintGroups) {
+      if (!row.sprintId) continue;
+      const entry = velocityStats.get(row.sprintId) ?? {
+        totalTasks: 0,
+        completedTasks: 0,
+        estimatedHours: 0,
+        actualHours: 0,
+      };
+      entry.totalTasks += row._count._all;
+      if (row.status === TASK_STATUS.COMPLETED) {
+        entry.completedTasks += row._count._all;
+      }
+      entry.estimatedHours += row._sum.estimatedHours ?? 0;
+      entry.actualHours += row._sum.actualHours ?? 0;
+      velocityStats.set(row.sprintId, entry);
+    }
+
+    const sprintVelocity: SprintVelocityItem[] = sprints.map((sprint) => {
+      const stats = velocityStats.get(sprint.id);
+      return {
+        sprintId: sprint.id,
+        name: sprint.name,
+        status: sprint.status,
+        startDate: sprint.startDate ? sprint.startDate.toISOString() : null,
+        endDate: sprint.endDate ? sprint.endDate.toISOString() : null,
+        completedAt: sprint.completedAt ? sprint.completedAt.toISOString() : null,
+        totalTasks: stats?.totalTasks ?? 0,
+        completedTasks: stats?.completedTasks ?? 0,
+        estimatedHours: roundMetric(stats?.estimatedHours ?? 0),
+        actualHours: roundMetric(stats?.actualHours ?? 0),
+      };
+    });
+
+    const burndownSprint = this.selectBurndownSprint(
+      sprints,
+      requestedSprintId,
+      isSpecificSprintUuid,
+    );
+    const burndown = burndownSprint
+      ? await this.buildSprintBurndown(burndownSprint, includeArchived, now)
+      : null;
+
+    return {
+      scope: {
+        workspaceId,
+        sprintId: requestedSprintId,
+        includeArchived,
+      },
+      kpis: {
+        totalTasks,
+        completedTasks,
+        inProgressTasks,
+        overdueTasks,
+        completionRate,
+        totalEstimatedHours: roundMetric(totalsAgg._sum.estimatedHours ?? 0),
+        totalActualHours: roundMetric(totalsAgg._sum.actualHours ?? 0),
+        completedEstimatedHours: roundMetric(completedAgg._sum.estimatedHours ?? 0),
+        completedActualHours: roundMetric(completedAgg._sum.actualHours ?? 0),
+      },
+      byStatus: TASK_STATUSES.map((status) => ({
+        status,
+        count: statusCounts.get(status) ?? 0,
+      })),
+      byPriority: TASK_PRIORITIES.map((priority) => ({
+        priority,
+        count: priorityCounts.get(priority) ?? 0,
+      })),
+      byCategory: TASK_CATEGORIES.map((category) => ({
+        category,
+        count: categoryCounts.get(category) ?? 0,
+      })),
+      sprintVelocity,
+      burndown,
     };
   }
 
@@ -837,7 +1040,7 @@ export class TasksService {
   }
 
   private async assertValidSprint(
-    tx: TransactionClient,
+    tx: PrismaService | TransactionClient,
     workspaceId: string,
     sprintId: string | null,
   ): Promise<void> {
@@ -926,6 +1129,125 @@ export class TasksService {
         data: { position: update.position },
       });
     }
+  }
+
+  private selectBurndownSprint(
+    sprints: readonly Sprint[],
+    requestedSprintId: string | null,
+    isSpecificSprintUuid: boolean,
+  ): Sprint | null {
+    if (requestedSprintId === TASK_FILTER_TOKENS.BACKLOG_SPRINT) {
+      return null;
+    }
+
+    if (isSpecificSprintUuid && requestedSprintId) {
+      const matched = sprints.find((s) => s.id === requestedSprintId) ?? null;
+      return matched && matched.startDate && matched.endDate ? matched : null;
+    }
+
+    const withDates = sprints.filter((s) => s.startDate && s.endDate);
+    return (
+      withDates.find((s) => s.status === SPRINT_STATUS.ACTIVE) ??
+      [...withDates].reverse().find((s) => s.status === SPRINT_STATUS.COMPLETED) ??
+      [...withDates].reverse()[0] ??
+      null
+    );
+  }
+
+  private async buildSprintBurndown(
+    sprint: Sprint,
+    includeArchived: boolean,
+    now: Date,
+  ): Promise<SprintBurndown | null> {
+    if (!sprint.startDate || !sprint.endDate) {
+      return null;
+    }
+
+    const sprintTasks = await this.prisma.task.findMany({
+      where: {
+        workspaceId: sprint.workspaceId,
+        sprintId: sprint.id,
+        deletedAt: null,
+        status: { not: TASK_STATUS.CANCELLED },
+        ...(includeArchived ? {} : { isArchived: false }),
+      },
+      select: {
+        status: true,
+        estimatedHours: true,
+        completedAt: true,
+        updatedAt: true,
+      },
+    });
+
+    const totalTasks = sprintTasks.length;
+    const totalEstimatedHours = roundMetric(
+      sprintTasks.reduce((sum, task) => sum + (task.estimatedHours ?? 0), 0),
+    );
+
+    const startDay = toUtcDayStart(sprint.startDate);
+    const endDay = toUtcDayStart(sprint.endDate);
+    if (endDay < startDay) {
+      return null;
+    }
+
+    const msPerDay = 86_400_000;
+    const rawDays = Math.floor((endDay.getTime() - startDay.getTime()) / msPerDay) + 1;
+    const totalDays = Math.min(rawDays, 120);
+    const todayEndMs = toUtcDayEnd(now).getTime();
+
+    const points: BurndownPoint[] = [];
+    for (let dayIndex = 0; dayIndex < totalDays; dayIndex += 1) {
+      const dayStart = new Date(startDay.getTime() + dayIndex * msPerDay);
+      const dayEndMs = toUtcDayEnd(dayStart).getTime();
+      const dateLabel = dayStart.toISOString().slice(0, 10);
+
+      const fractionRemaining = totalDays <= 1 ? 1 : Math.max(0, 1 - dayIndex / (totalDays - 1));
+      const idealRemainingTasks = roundMetric(totalTasks * fractionRemaining);
+      const idealRemainingHours = roundMetric(totalEstimatedHours * fractionRemaining);
+
+      if (dayStart.getTime() > todayEndMs) {
+        points.push({
+          date: dateLabel,
+          idealRemainingTasks,
+          actualRemainingTasks: null,
+          idealRemainingHours,
+          actualRemainingHours: null,
+        });
+        continue;
+      }
+
+      let actualRemainingTasks = 0;
+      let actualRemainingHours = 0;
+
+      for (const task of sprintTasks) {
+        const completedAt =
+          task.status === TASK_STATUS.COMPLETED ? (task.completedAt ?? task.updatedAt) : null;
+        const stillOpenAtEndOfDay = !completedAt || completedAt.getTime() > dayEndMs;
+        if (stillOpenAtEndOfDay) {
+          actualRemainingTasks += 1;
+          actualRemainingHours += task.estimatedHours ?? 0;
+        }
+      }
+
+      points.push({
+        date: dateLabel,
+        idealRemainingTasks,
+        actualRemainingTasks,
+        idealRemainingHours,
+        actualRemainingHours: roundMetric(actualRemainingHours),
+      });
+    }
+
+    return {
+      sprintId: sprint.id,
+      sprintName: sprint.name,
+      sprintStatus: sprint.status,
+      startDate: sprint.startDate.toISOString(),
+      endDate: sprint.endDate.toISOString(),
+      totalTasks,
+      totalEstimatedHours,
+      points,
+    };
   }
 
   private async logActivity(

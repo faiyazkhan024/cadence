@@ -21,8 +21,10 @@ describe('TasksService', () => {
       findUniqueOrThrow: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
+      aggregate: jest.Mock;
+      groupBy: jest.Mock;
     };
-    sprint: { findFirst: jest.Mock };
+    sprint: { findFirst: jest.Mock; findMany: jest.Mock };
     workspaceMember: { findUnique: jest.Mock };
     subtask: {
       findFirst: jest.Mock;
@@ -112,8 +114,10 @@ describe('TasksService', () => {
         findUniqueOrThrow: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
+        aggregate: jest.fn(),
+        groupBy: jest.fn(),
       },
-      sprint: { findFirst: jest.fn() },
+      sprint: { findFirst: jest.fn(), findMany: jest.fn() },
       workspaceMember: { findUnique: jest.fn() },
       subtask: {
         findFirst: jest.fn(),
@@ -548,6 +552,148 @@ describe('TasksService', () => {
         position: 0,
         sprintId: 'foreign-sprint',
       }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('computes workspace analytics KPIs, breakdowns, velocity, and sprint burndown', async () => {
+    const start = new Date(Date.now() - 2 * 86_400_000);
+    const end = new Date(Date.now() + 2 * 86_400_000);
+    const yesterday = new Date(Date.now() - 86_400_000);
+
+    prismaMock.sprint.findFirst.mockResolvedValue({ id: 'sprint-active' });
+    prismaMock.task.aggregate
+      .mockResolvedValueOnce({
+        _count: { _all: 4 },
+        _sum: { estimatedHours: 20, actualHours: 11.5 },
+      })
+      .mockResolvedValueOnce({
+        _count: { _all: 2 },
+        _sum: { estimatedHours: 10, actualHours: 8.5 },
+      });
+    prismaMock.task.count.mockResolvedValue(1);
+    prismaMock.task.groupBy
+      .mockResolvedValueOnce([
+        { status: TASK_STATUS.COMPLETED, _count: { _all: 2 } },
+        { status: TASK_STATUS.IN_PROGRESS, _count: { _all: 1 } },
+        { status: TASK_STATUS.TODO, _count: { _all: 1 } },
+      ])
+      .mockResolvedValueOnce([
+        { priority: TASK_PRIORITY.HIGH, _count: { _all: 3 } },
+        { priority: TASK_PRIORITY.LOW, _count: { _all: 1 } },
+      ])
+      .mockResolvedValueOnce([
+        { category: TASK_CATEGORY.FEATURE, _count: { _all: 3 } },
+        { category: TASK_CATEGORY.BUG, _count: { _all: 1 } },
+      ])
+      .mockResolvedValueOnce([
+        {
+          sprintId: 'sprint-active',
+          status: TASK_STATUS.COMPLETED,
+          _count: { _all: 2 },
+          _sum: { estimatedHours: 10, actualHours: 8.5 },
+        },
+        {
+          sprintId: 'sprint-active',
+          status: TASK_STATUS.IN_PROGRESS,
+          _count: { _all: 1 },
+          _sum: { estimatedHours: 6, actualHours: 3 },
+        },
+      ]);
+
+    prismaMock.sprint.findMany.mockResolvedValue([
+      {
+        id: 'sprint-active',
+        workspaceId: 'ws-1',
+        name: 'Sprint 20',
+        goal: null,
+        status: 'active',
+        startDate: start,
+        endDate: end,
+        completedAt: null,
+        createdAt: start,
+        updatedAt: start,
+      },
+    ]);
+
+    prismaMock.task.findMany.mockResolvedValue([
+      {
+        status: TASK_STATUS.COMPLETED,
+        estimatedHours: 6,
+        completedAt: yesterday,
+        updatedAt: yesterday,
+      },
+      {
+        status: TASK_STATUS.COMPLETED,
+        estimatedHours: 4,
+        completedAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        status: TASK_STATUS.IN_PROGRESS,
+        estimatedHours: 6,
+        completedAt: null,
+        updatedAt: new Date(),
+      },
+    ]);
+
+    const result = await service.getAnalytics('ws-1', {});
+
+    expect(result.kpis).toEqual({
+      totalTasks: 4,
+      completedTasks: 2,
+      inProgressTasks: 1,
+      overdueTasks: 1,
+      completionRate: 50,
+      totalEstimatedHours: 20,
+      totalActualHours: 11.5,
+      completedEstimatedHours: 10,
+      completedActualHours: 8.5,
+    });
+    expect(result.byStatus.find((item) => item.status === 'completed')?.count).toBe(2);
+    expect(result.byStatus).toHaveLength(6);
+    expect(result.byPriority.find((item) => item.priority === 'high')?.count).toBe(3);
+    expect(result.byCategory.find((item) => item.category === 'bug')?.count).toBe(1);
+    expect(result.sprintVelocity).toEqual([
+      expect.objectContaining({
+        sprintId: 'sprint-active',
+        name: 'Sprint 20',
+        totalTasks: 3,
+        completedTasks: 2,
+        estimatedHours: 16,
+        actualHours: 11.5,
+      }),
+    ]);
+    expect(result.burndown?.sprintId).toBe('sprint-active');
+    expect(result.burndown?.points).toHaveLength(5);
+    expect(result.burndown?.points[0].actualRemainingTasks).toBe(3);
+    expect(result.burndown?.points[2].actualRemainingTasks).toBe(1);
+    expect(result.burndown?.points[4].actualRemainingTasks).toBeNull();
+    expect(result.burndown?.points[4].idealRemainingTasks).toBe(0);
+  });
+
+  it('returns null burndown for backlog analytics scope and rejects unknown sprintId', async () => {
+    prismaMock.task.aggregate
+      .mockResolvedValueOnce({
+        _count: { _all: 1 },
+        _sum: { estimatedHours: 3, actualHours: null },
+      })
+      .mockResolvedValueOnce({
+        _count: { _all: 0 },
+        _sum: { estimatedHours: null, actualHours: null },
+      });
+    prismaMock.task.count.mockResolvedValue(0);
+    prismaMock.task.groupBy.mockResolvedValue([]);
+    prismaMock.sprint.findMany.mockResolvedValue([]);
+
+    const backlogResult = await service.getAnalytics('ws-1', {
+      sprintId: TASK_FILTER_TOKENS.BACKLOG_SPRINT,
+    });
+    expect(backlogResult.scope.sprintId).toBe('backlog');
+    expect(backlogResult.burndown).toBeNull();
+
+    prismaMock.sprint.findFirst.mockResolvedValue(null);
+    await expect(
+      service.getAnalytics('ws-1', { sprintId: '99999999-9999-4999-8999-999999999999' }),
     ).rejects.toThrow(BadRequestException);
   });
 });
