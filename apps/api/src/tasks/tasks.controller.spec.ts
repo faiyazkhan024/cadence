@@ -193,7 +193,12 @@ function createInMemoryPrismaMock() {
     if (where.workspaceId && item.workspaceId !== where.workspaceId) return false;
     if ('deletedAt' in where && where.deletedAt === null && item.deletedAt !== null) return false;
     if ('isArchived' in where && item.isArchived !== where.isArchived) return false;
-    if (where.id && item.id !== where.id) return false;
+    if (where.id && typeof where.id === 'object') {
+      const idFilter = where.id as { not?: string };
+      if (idFilter.not && item.id === idFilter.not) return false;
+    } else if (where.id && item.id !== where.id) {
+      return false;
+    }
 
     if (where.status && typeof where.status === 'object') {
       const statusFilter = where.status as { in?: TaskStatus[]; notIn?: TaskStatus[] };
@@ -511,12 +516,14 @@ function createInMemoryPrismaMock() {
       async ({
         where,
         include,
+        select,
         orderBy,
         skip = 0,
         take,
       }: {
         where: Record<string, unknown>;
         include?: Record<string, unknown>;
+        select?: Record<string, unknown>;
         orderBy?: Array<Record<string, 'asc' | 'desc'>>;
         skip?: number;
         take?: number;
@@ -524,24 +531,32 @@ function createInMemoryPrismaMock() {
         let matched = Array.from(tasks.values()).filter((item) => matchesTaskWhere(item, where));
 
         if (orderBy && orderBy.length > 0) {
-          const [primary] = orderBy;
-          const [field, dir] = Object.entries(primary)[0];
           matched = [...matched].sort((a, b) => {
-            const valA = (a as unknown as Record<string, unknown>)[field];
-            const valB = (b as unknown as Record<string, unknown>)[field];
-            if (valA === valB) return 0;
-            if (valA === null || valA === undefined) return 1;
-            if (valB === null || valB === undefined) return -1;
-            const cmp =
-              valA instanceof Date && valB instanceof Date
-                ? valA.getTime() - valB.getTime()
-                : String(valA).localeCompare(String(valB));
-            return dir === 'asc' ? cmp : -cmp;
+            for (const clause of orderBy) {
+              const [field, dir] = Object.entries(clause)[0];
+              const valA = (a as unknown as Record<string, unknown>)[field];
+              const valB = (b as unknown as Record<string, unknown>)[field];
+              if (valA === valB) continue;
+              if (valA === null || valA === undefined) return 1;
+              if (valB === null || valB === undefined) return -1;
+              const cmp =
+                valA instanceof Date && valB instanceof Date
+                  ? valA.getTime() - valB.getTime()
+                  : typeof valA === 'number' && typeof valB === 'number'
+                    ? valA - valB
+                    : String(valA).localeCompare(String(valB));
+              if (cmp !== 0) {
+                return dir === 'asc' ? cmp : -cmp;
+              }
+            }
+            return 0;
           });
         }
 
         const sliced = take !== undefined ? matched.slice(skip, skip + take) : matched;
-        return sliced.map((item) => formatTaskWithRelations(item, include));
+        return sliced.map((item) =>
+          select ? projectSelect(item, select) : formatTaskWithRelations(item, include),
+        );
       },
     ),
     count: jest.fn(
@@ -1078,6 +1093,120 @@ describe('TasksController (/api/v1/workspaces/:workspaceId/tasks)', () => {
     await request(app.getHttpServer())
       .get(`/api/v1/workspaces/${workspaceId}/tasks/${task2Id}`)
       .set('Authorization', `Bearer ${admin.token}`)
+      .expect(404);
+  });
+
+  it('moves and reorders Kanban tasks atomically across columns and validates inputs', async () => {
+    const admin = await registerUser('kanban-admin@cadence.dev', 'Kanban Admin');
+
+    const wsRes = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'Kanban Flow' })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+
+    const otherWsRes = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'Other Workspace' })
+      .expect(201);
+    const foreignSprintRes = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${otherWsRes.body.id}/sprints`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'Foreign Sprint' })
+      .expect(201);
+
+    const sprintRes = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/sprints`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'Sprint 16' })
+      .expect(201);
+
+    const createTodo = async (title: string) => {
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/workspaces/${workspaceId}/tasks`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ title, status: 'todo' })
+        .expect(201);
+      return res.body.id as string;
+    };
+
+    const t1 = await createTodo('Card 1');
+    const t2 = await createTodo('Card 2');
+    const t3 = await createTodo('Card 3');
+
+    // Intra-column reorder: move Card 3 from index 2 -> 0
+    const reorderRes = await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${workspaceId}/tasks/${t3}/move`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ status: 'todo', position: 0 })
+      .expect(200);
+
+    expect(reorderRes.body.task.id).toBe(t3);
+    expect(reorderRes.body.task.position).toBe(0);
+    expect(reorderRes.body.columnTasks).toEqual([
+      { id: t3, status: 'todo', position: 0 },
+      { id: t1, status: 'todo', position: 1 },
+      { id: t2, status: 'todo', position: 2 },
+    ]);
+
+    // Cross-column move: move Card 1 -> completed at position 0 with sprint assignment
+    const moveRes = await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${workspaceId}/tasks/${t1}/move`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ status: 'completed', position: 0, sprintId: sprintRes.body.id })
+      .expect(200);
+
+    expect(moveRes.body.task.status).toBe('completed');
+    expect(moveRes.body.task.completedAt).not.toBeNull();
+    expect(moveRes.body.task.sprintId).toBe(sprintRes.body.id);
+    expect(moveRes.body.columnTasks).toEqual([{ id: t1, status: 'completed', position: 0 }]);
+
+    // Verify source column (`todo`) compacted to 0, 1
+    const todoList = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${workspaceId}/tasks?status=todo&sortBy=position&sortOrder=asc`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    expect(
+      todoList.body.items.map((item: { id: string; position: number }) => [item.id, item.position]),
+    ).toEqual([
+      [t3, 0],
+      [t2, 1],
+    ]);
+
+    // Move back out of completed -> in_progress clears completedAt
+    const reopenRes = await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${workspaceId}/tasks/${t1}/move`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ status: 'in_progress', position: 5 })
+      .expect(200);
+    expect(reopenRes.body.task.completedAt).toBeNull();
+    expect(reopenRes.body.task.position).toBe(0);
+
+    // Validation errors: negative position, invalid status, foreign sprintId, unknown taskId
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${workspaceId}/tasks/${t1}/move`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ status: 'todo', position: -1 })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${workspaceId}/tasks/${t1}/move`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ status: 'unknown', position: 0 })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${workspaceId}/tasks/${t1}/move`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ status: 'todo', position: 0, sprintId: foreignSprintRes.body.id })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${workspaceId}/tasks/99999999-9999-4999-8999-999999999999/move`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ status: 'todo', position: 0 })
       .expect(404);
   });
 });

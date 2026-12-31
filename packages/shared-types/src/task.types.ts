@@ -373,3 +373,29 @@ export interface UpdateTaskCommentRequest {
 export interface DeleteTaskCommentResponse {
   deleted: boolean;
 }
+
+/**
+ * Payload for `PATCH /api/v1/workspaces/:workspaceId/tasks/:taskId/move`.
+ */
+export interface MoveTaskRequest {
+  status: TaskStatus;
+  position: number;
+  sprintId?: string | null;
+}
+
+/**
+ * Normalized position entry returned for every task in the affected target Kanban column.
+ */
+export interface MovedTaskPosition {
+  id: string;
+  status: TaskStatus;
+  position: number;
+}
+
+/**
+ * Response contract for `PATCH /api/v1/workspaces/:workspaceId/tasks/:taskId/move`.
+ */
+export interface MoveTaskResponse {
+  task: TaskSummary;
+  columnTasks: MovedTaskPosition[];
+}
