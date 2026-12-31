@@ -399,3 +399,90 @@ export interface MoveTaskResponse {
   task: TaskSummary;
   columnTasks: MovedTaskPosition[];
 }
+
+/**
+ * Query parameters for `GET /api/v1/workspaces/:workspaceId/tasks/analytics`.
+ */
+export interface TaskAnalyticsQuery {
+  sprintId?: string;
+  includeArchived?: boolean;
+}
+
+/**
+ * High-level KPI metrics for workspace or sprint analytics.
+ */
+export interface TaskAnalyticsKpis {
+  totalTasks: number;
+  completedTasks: number;
+  inProgressTasks: number;
+  overdueTasks: number;
+  completionRate: number;
+  totalEstimatedHours: number;
+  totalActualHours: number;
+  completedEstimatedHours: number;
+  completedActualHours: number;
+}
+
+export interface StatusBreakdownItem {
+  status: TaskStatus;
+  count: number;
+}
+
+export interface PriorityBreakdownItem {
+  priority: TaskPriority;
+  count: number;
+}
+
+export interface CategoryBreakdownItem {
+  category: TaskCategory;
+  count: number;
+}
+
+export interface SprintVelocityItem {
+  sprintId: string;
+  name: string;
+  status: SprintStatus;
+  startDate: string | null;
+  endDate: string | null;
+  completedAt: string | null;
+  totalTasks: number;
+  completedTasks: number;
+  estimatedHours: number;
+  actualHours: number;
+}
+
+export interface BurndownPoint {
+  date: string;
+  idealRemainingTasks: number;
+  actualRemainingTasks: number | null;
+  idealRemainingHours: number;
+  actualRemainingHours: number | null;
+}
+
+export interface SprintBurndown {
+  sprintId: string;
+  sprintName: string;
+  sprintStatus: SprintStatus;
+  startDate: string;
+  endDate: string;
+  totalTasks: number;
+  totalEstimatedHours: number;
+  points: BurndownPoint[];
+}
+
+/**
+ * Response contract for `GET /api/v1/workspaces/:workspaceId/tasks/analytics`.
+ */
+export interface TaskAnalyticsResponse {
+  scope: {
+    workspaceId: string;
+    sprintId: string | null;
+    includeArchived: boolean;
+  };
+  kpis: TaskAnalyticsKpis;
+  byStatus: StatusBreakdownItem[];
+  byPriority: PriorityBreakdownItem[];
+  byCategory: CategoryBreakdownItem[];
+  sprintVelocity: SprintVelocityItem[];
+  burndown: SprintBurndown | null;
+}

@@ -5,6 +5,8 @@ import {
   TASK_PRIORITIES,
   TASK_STATUSES,
   type ArchiveTaskResponse,
+  type BurndownPoint,
+  type CategoryBreakdownItem,
   type DeleteSubtaskResponse,
   type DeleteTaskCommentResponse,
   type DeleteTaskResponse,
@@ -12,10 +14,16 @@ import {
   type MoveTaskResponse,
   type PaginatedTasksResponse,
   type PaginationMeta,
+  type PriorityBreakdownItem,
+  type SprintBurndown,
   type SprintStatus,
+  type SprintVelocityItem,
+  type StatusBreakdownItem,
   type Subtask,
   type TaskActivity,
   type TaskActivityAction,
+  type TaskAnalyticsKpis,
+  type TaskAnalyticsResponse,
   type TaskCategory,
   type TaskComment,
   type TaskDetail,
@@ -272,4 +280,166 @@ export class MoveTaskResponseDto implements MoveTaskResponse {
 
   @ApiProperty({ type: [MovedTaskPositionDto] })
   columnTasks!: MovedTaskPositionDto[];
+}
+
+export class TaskAnalyticsScopeDto {
+  @ApiProperty({ example: '660e8400-e29b-41d4-a716-446655440001' })
+  workspaceId!: string;
+
+  @ApiProperty({ type: String, nullable: true, example: null })
+  sprintId!: string | null;
+
+  @ApiProperty({ example: false })
+  includeArchived!: boolean;
+}
+
+export class TaskAnalyticsKpisDto implements TaskAnalyticsKpis {
+  @ApiProperty({ example: 24 })
+  totalTasks!: number;
+
+  @ApiProperty({ example: 15 })
+  completedTasks!: number;
+
+  @ApiProperty({ example: 4 })
+  inProgressTasks!: number;
+
+  @ApiProperty({ example: 2 })
+  overdueTasks!: number;
+
+  @ApiProperty({ example: 62.5 })
+  completionRate!: number;
+
+  @ApiProperty({ example: 84 })
+  totalEstimatedHours!: number;
+
+  @ApiProperty({ example: 61.5 })
+  totalActualHours!: number;
+
+  @ApiProperty({ example: 52 })
+  completedEstimatedHours!: number;
+
+  @ApiProperty({ example: 48.5 })
+  completedActualHours!: number;
+}
+
+export class StatusBreakdownItemDto implements StatusBreakdownItem {
+  @ApiProperty({ enum: TASK_STATUSES, example: 'in_progress' })
+  status!: TaskStatus;
+
+  @ApiProperty({ example: 4 })
+  count!: number;
+}
+
+export class PriorityBreakdownItemDto implements PriorityBreakdownItem {
+  @ApiProperty({ enum: TASK_PRIORITIES, example: 'high' })
+  priority!: TaskPriority;
+
+  @ApiProperty({ example: 7 })
+  count!: number;
+}
+
+export class CategoryBreakdownItemDto implements CategoryBreakdownItem {
+  @ApiProperty({ enum: TASK_CATEGORIES, example: 'feature' })
+  category!: TaskCategory;
+
+  @ApiProperty({ example: 10 })
+  count!: number;
+}
+
+export class SprintVelocityItemDto implements SprintVelocityItem {
+  @ApiProperty({ example: '880e8400-e29b-41d4-a716-446655440003' })
+  sprintId!: string;
+
+  @ApiProperty({ example: 'Sprint 14' })
+  name!: string;
+
+  @ApiProperty({ enum: SPRINT_STATUSES, example: 'completed' })
+  status!: SprintStatus;
+
+  @ApiProperty({ type: String, nullable: true })
+  startDate!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  endDate!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  completedAt!: string | null;
+
+  @ApiProperty({ example: 12 })
+  totalTasks!: number;
+
+  @ApiProperty({ example: 10 })
+  completedTasks!: number;
+
+  @ApiProperty({ example: 44 })
+  estimatedHours!: number;
+
+  @ApiProperty({ example: 39.5 })
+  actualHours!: number;
+}
+
+export class BurndownPointDto implements BurndownPoint {
+  @ApiProperty({ example: '2026-12-20' })
+  date!: string;
+
+  @ApiProperty({ example: 10 })
+  idealRemainingTasks!: number;
+
+  @ApiProperty({ type: Number, nullable: true, example: 9 })
+  actualRemainingTasks!: number | null;
+
+  @ApiProperty({ example: 40 })
+  idealRemainingHours!: number;
+
+  @ApiProperty({ type: Number, nullable: true, example: 36 })
+  actualRemainingHours!: number | null;
+}
+
+export class SprintBurndownDto implements SprintBurndown {
+  @ApiProperty({ example: '880e8400-e29b-41d4-a716-446655440003' })
+  sprintId!: string;
+
+  @ApiProperty({ example: 'Sprint 14' })
+  sprintName!: string;
+
+  @ApiProperty({ enum: SPRINT_STATUSES, example: 'active' })
+  sprintStatus!: SprintStatus;
+
+  @ApiProperty({ example: '2026-12-15T00:00:00.000Z' })
+  startDate!: string;
+
+  @ApiProperty({ example: '2026-12-28T00:00:00.000Z' })
+  endDate!: string;
+
+  @ApiProperty({ example: 10 })
+  totalTasks!: number;
+
+  @ApiProperty({ example: 40 })
+  totalEstimatedHours!: number;
+
+  @ApiProperty({ type: [BurndownPointDto] })
+  points!: BurndownPointDto[];
+}
+
+export class TaskAnalyticsResponseDto implements TaskAnalyticsResponse {
+  @ApiProperty({ type: TaskAnalyticsScopeDto })
+  scope!: TaskAnalyticsScopeDto;
+
+  @ApiProperty({ type: TaskAnalyticsKpisDto })
+  kpis!: TaskAnalyticsKpisDto;
+
+  @ApiProperty({ type: [StatusBreakdownItemDto] })
+  byStatus!: StatusBreakdownItemDto[];
+
+  @ApiProperty({ type: [PriorityBreakdownItemDto] })
+  byPriority!: PriorityBreakdownItemDto[];
+
+  @ApiProperty({ type: [CategoryBreakdownItemDto] })
+  byCategory!: CategoryBreakdownItemDto[];
+
+  @ApiProperty({ type: [SprintVelocityItemDto] })
+  sprintVelocity!: SprintVelocityItemDto[];
+
+  @ApiProperty({ type: SprintBurndownDto, nullable: true })
+  burndown!: SprintBurndownDto | null;
 }

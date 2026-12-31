@@ -12,6 +12,8 @@ import type {
   PaginatedTasksResponse,
   Subtask,
   TaskActivity,
+  TaskAnalyticsQuery,
+  TaskAnalyticsResponse,
   TaskComment,
   TaskDetail,
   TaskSummary,
@@ -149,5 +151,16 @@ export const taskApi = {
 
   listActivities(workspaceId: string, taskId: string): Promise<TaskActivity[]> {
     return apiClient.get<TaskActivity[]>(`/workspaces/${workspaceId}/tasks/${taskId}/activities`);
+  },
+
+  getAnalytics(workspaceId: string, query?: TaskAnalyticsQuery): Promise<TaskAnalyticsResponse> {
+    return apiClient.get<TaskAnalyticsResponse>(`/workspaces/${workspaceId}/tasks/analytics`, {
+      query: query
+        ? {
+            sprintId: query.sprintId || undefined,
+            includeArchived: query.includeArchived ? 'true' : undefined,
+          }
+        : undefined,
+    });
   },
 };

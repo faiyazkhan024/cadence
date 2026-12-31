@@ -201,9 +201,14 @@ function createInMemoryPrismaMock() {
     }
 
     if (where.status && typeof where.status === 'object') {
-      const statusFilter = where.status as { in?: TaskStatus[]; notIn?: TaskStatus[] };
+      const statusFilter = where.status as {
+        in?: TaskStatus[];
+        notIn?: TaskStatus[];
+        not?: TaskStatus;
+      };
       if (statusFilter.in && !statusFilter.in.includes(item.status)) return false;
       if (statusFilter.notIn && statusFilter.notIn.includes(item.status)) return false;
+      if (statusFilter.not && item.status === statusFilter.not) return false;
     } else if (where.status && item.status !== where.status) {
       return false;
     }
@@ -229,9 +234,17 @@ function createInMemoryPrismaMock() {
       if (sprintWhere && typeof sprintWhere === 'object' && 'in' in sprintWhere) {
         const list = (sprintWhere as { in: string[] }).in;
         if (!item.sprintId || !list.includes(item.sprintId)) return false;
+      } else if (sprintWhere && typeof sprintWhere === 'object' && 'not' in sprintWhere) {
+        const excluded = (sprintWhere as { not: string | null }).not;
+        if (item.sprintId === excluded) return false;
       } else if (item.sprintId !== sprintWhere) {
         return false;
       }
+    }
+
+    if (where.dueDate && typeof where.dueDate === 'object' && 'lt' in where.dueDate) {
+      const ltDate = (where.dueDate as { lt: Date }).lt;
+      if (!item.dueDate || item.dueDate >= ltDate) return false;
     }
 
     if (Array.isArray(where.OR)) {
@@ -664,6 +677,56 @@ function createInMemoryPrismaMock() {
           }
         }
         return { count };
+      },
+    ),
+    aggregate: jest.fn(async ({ where }: { where: Record<string, unknown> }) => {
+      const matched = Array.from(tasks.values()).filter((item) => matchesTaskWhere(item, where));
+      const estimatedHours = matched.reduce((sum, item) => sum + (item.estimatedHours ?? 0), 0);
+      const actualHours = matched.reduce((sum, item) => sum + (item.actualHours ?? 0), 0);
+      const hasEstimated = matched.some((item) => item.estimatedHours !== null);
+      const hasActual = matched.some((item) => item.actualHours !== null);
+      return {
+        _count: { _all: matched.length },
+        _sum: {
+          estimatedHours: hasEstimated ? estimatedHours : null,
+          actualHours: hasActual ? actualHours : null,
+        },
+      };
+    }),
+    groupBy: jest.fn(
+      async ({ by, where }: { by: Array<keyof StoredTask>; where: Record<string, unknown> }) => {
+        const matched = Array.from(tasks.values()).filter((item) => matchesTaskWhere(item, where));
+        const buckets = new Map<string, Record<string, unknown>>();
+        for (const item of matched) {
+          const key = by.map((field) => String(item[field] ?? 'null')).join('::');
+          const existingBucket = buckets.get(key);
+          if (existingBucket) {
+            (existingBucket._count as { _all: number })._all += 1;
+            const sum = existingBucket._sum as {
+              estimatedHours: number | null;
+              actualHours: number | null;
+            };
+            if (item.estimatedHours !== null) {
+              sum.estimatedHours = (sum.estimatedHours ?? 0) + item.estimatedHours;
+            }
+            if (item.actualHours !== null) {
+              sum.actualHours = (sum.actualHours ?? 0) + item.actualHours;
+            }
+          } else {
+            const bucket: Record<string, unknown> = {
+              _count: { _all: 1 },
+              _sum: {
+                estimatedHours: item.estimatedHours,
+                actualHours: item.actualHours,
+              },
+            };
+            for (const field of by) {
+              bucket[field] = item[field];
+            }
+            buckets.set(key, bucket);
+          }
+        }
+        return Array.from(buckets.values());
       },
     ),
   };
@@ -1208,5 +1271,124 @@ describe('TasksController (/api/v1/workspaces/:workspaceId/tasks)', () => {
       .set('Authorization', `Bearer ${admin.token}`)
       .send({ status: 'todo', position: 0 })
       .expect(404);
+  });
+
+  it('computes workspace and sprint analytics KPIs, breakdowns, velocity, and burndown', async () => {
+    const admin = await registerUser('analytics-admin@cadence.dev', 'Analytics Admin');
+
+    const wsRes = await request(app.getHttpServer())
+      .post('/api/v1/workspaces')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'Analytics Hub' })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+
+    const start = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const end = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const sprintRes = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/sprints`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'Sprint 21', startDate: start, endDate: end })
+      .expect(201);
+    const sprintId = sprintRes.body.id as string;
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/sprints/${sprintId}/activate`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/tasks`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        title: 'Completed API task',
+        status: 'completed',
+        priority: 'high',
+        category: 'feature',
+        sprintId,
+        estimatedHours: 8,
+        actualHours: 6.5,
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/tasks`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        title: 'Overdue active task',
+        status: 'in_progress',
+        priority: 'critical',
+        category: 'bug',
+        sprintId,
+        estimatedHours: 5,
+        actualHours: 2,
+        dueDate: new Date(Date.now() - 86_400_000).toISOString(),
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/tasks`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        title: 'Backlog docs task',
+        status: 'backlog',
+        priority: 'low',
+        category: 'docs',
+        estimatedHours: 3,
+      })
+      .expect(201);
+
+    const analyticsRes = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${workspaceId}/tasks/analytics`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+
+    expect(analyticsRes.body.kpis).toEqual({
+      totalTasks: 3,
+      completedTasks: 1,
+      inProgressTasks: 1,
+      overdueTasks: 1,
+      completionRate: 33.3,
+      totalEstimatedHours: 16,
+      totalActualHours: 8.5,
+      completedEstimatedHours: 8,
+      completedActualHours: 6.5,
+    });
+    expect(analyticsRes.body.byStatus).toHaveLength(6);
+    expect(analyticsRes.body.byPriority).toHaveLength(4);
+    expect(analyticsRes.body.byCategory).toHaveLength(5);
+    expect(analyticsRes.body.sprintVelocity).toEqual([
+      expect.objectContaining({
+        sprintId,
+        name: 'Sprint 21',
+        totalTasks: 2,
+        completedTasks: 1,
+        estimatedHours: 13,
+        actualHours: 8.5,
+      }),
+    ]);
+    expect(analyticsRes.body.burndown?.sprintId).toBe(sprintId);
+    expect(analyticsRes.body.burndown?.points).toHaveLength(5);
+    expect(analyticsRes.body.burndown?.points[0].idealRemainingTasks).toBe(2);
+    expect(analyticsRes.body.burndown?.points[4].actualRemainingTasks).toBeNull();
+
+    const backlogAnalytics = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${workspaceId}/tasks/analytics?sprintId=backlog`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(200);
+    expect(backlogAnalytics.body.kpis.totalTasks).toBe(1);
+    expect(backlogAnalytics.body.burndown).toBeNull();
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${workspaceId}/tasks/analytics?sprintId=invalid`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .get(
+        `/api/v1/workspaces/${workspaceId}/tasks/analytics?sprintId=99999999-9999-4999-8999-999999999999`,
+      )
+      .set('Authorization', `Bearer ${admin.token}`)
+      .expect(400);
   });
 });

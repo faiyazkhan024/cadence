@@ -8,6 +8,7 @@ import type {
   PaginatedTasksResponse,
   Subtask,
   TaskActivity,
+  TaskAnalyticsResponse,
   TaskComment,
   TaskDetail,
   TaskSummary,
@@ -49,6 +50,7 @@ import { CreateTaskCommentDto } from './dto/create-task-comment.dto';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { ListTasksQueryDto } from './dto/list-tasks-query.dto';
 import { MoveTaskDto } from './dto/move-task.dto';
+import { TaskAnalyticsQueryDto } from './dto/task-analytics-query.dto';
 import {
   ArchiveTaskResponseDto,
   DeleteSubtaskResponseDto,
@@ -58,6 +60,7 @@ import {
   PaginatedTasksResponseDto,
   SubtaskDto,
   TaskActivityDto,
+  TaskAnalyticsResponseDto,
   TaskCommentDto,
   TaskDetailDto,
   TaskSummaryDto,
@@ -91,6 +94,26 @@ export class TasksController {
     @Query() query: ListTasksQueryDto,
   ): Promise<PaginatedTasksResponse> {
     return this.tasksService.list(workspaceId, query);
+  }
+
+  @Get('analytics')
+  @ApiOperation({
+    summary:
+      'Compute workspace/sprint KPIs, status/priority/category breakdowns, sprint velocity, and burndown metrics',
+  })
+  @ApiOkResponse({
+    description: 'Aggregated task & sprint analytics',
+    type: TaskAnalyticsResponseDto,
+  })
+  @ApiBadRequestResponse({ description: 'Invalid query parameters or sprintId' })
+  @ApiForbiddenResponse({ description: 'Not a member of this workspace' })
+  @ApiNotFoundResponse({ description: 'Workspace not found' })
+  @ApiUnauthorizedResponse({ description: 'Authentication required' })
+  async getAnalytics(
+    @Param('workspaceId', new ParseUUIDPipe()) workspaceId: string,
+    @Query() query: TaskAnalyticsQueryDto,
+  ): Promise<TaskAnalyticsResponse> {
+    return this.tasksService.getAnalytics(workspaceId, query);
   }
 
   @Post()
