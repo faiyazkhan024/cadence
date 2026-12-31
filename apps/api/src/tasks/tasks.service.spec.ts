@@ -413,4 +413,141 @@ describe('TasksService', () => {
     expect(activities).toHaveLength(1);
     expect(activities[0].action).toBe('created');
   });
+
+  it('moves a task across columns, compacts source positions, and logs status/sprint changes', async () => {
+    const existing = makeTaskRecord({
+      id: 'task-1',
+      status: TASK_STATUS.TODO,
+      position: 0,
+      sprintId: null,
+      completedAt: null,
+    });
+    prismaMock.task.findFirst.mockResolvedValue(existing);
+    prismaMock.sprint.findFirst.mockResolvedValue({ id: 'sprint-1' });
+    prismaMock.task.findMany
+      .mockResolvedValueOnce([
+        { id: 'task-2', position: 0 },
+        { id: 'task-3', position: 1 },
+      ])
+      .mockResolvedValueOnce([{ id: 'task-4', position: 1 }]);
+
+    prismaMock.task.update.mockImplementation(
+      async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: {
+          status?: 'completed';
+          position: number;
+          completedAt?: Date | null;
+          sprintId?: string | null;
+        };
+      }) => {
+        if (where.id === 'task-1') {
+          return makeTaskRecord({
+            id: 'task-1',
+            status: data.status ?? TASK_STATUS.COMPLETED,
+            position: data.position,
+            completedAt: data.completedAt ?? now,
+            sprintId: data.sprintId ?? 'sprint-1',
+          });
+        }
+        return { id: where.id, position: data.position };
+      },
+    );
+
+    const moved = await service.moveTask('ws-1', 'user-1', 'task-1', {
+      status: TASK_STATUS.COMPLETED,
+      position: 1,
+      sprintId: 'sprint-1',
+    });
+
+    expect(prismaMock.task.update).toHaveBeenNthCalledWith(1, {
+      where: { id: 'task-3' },
+      data: { position: 2 },
+    });
+    expect(prismaMock.task.update).toHaveBeenNthCalledWith(2, {
+      where: { id: 'task-4' },
+      data: { position: 0 },
+    });
+    expect(moved.task.status).toBe(TASK_STATUS.COMPLETED);
+    expect(moved.task.position).toBe(1);
+    expect(moved.task.completedAt).not.toBeNull();
+    expect(moved.columnTasks).toEqual([
+      { id: 'task-2', status: TASK_STATUS.COMPLETED, position: 0 },
+      { id: 'task-1', status: TASK_STATUS.COMPLETED, position: 1 },
+      { id: 'task-3', status: TASK_STATUS.COMPLETED, position: 2 },
+    ]);
+    expect(prismaMock.taskActivity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: TASK_ACTIVITY_ACTION.STATUS_CHANGED,
+        oldValue: TASK_STATUS.TODO,
+        newValue: TASK_STATUS.COMPLETED,
+      }),
+    });
+    expect(prismaMock.taskActivity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: TASK_ACTIVITY_ACTION.SPRINT_CHANGED,
+        oldValue: null,
+        newValue: 'sprint-1',
+      }),
+    });
+  });
+
+  it('reorders within a column, clamps out-of-range positions, and skips status logs', async () => {
+    prismaMock.task.findFirst.mockResolvedValue(
+      makeTaskRecord({ id: 'task-1', status: TASK_STATUS.TODO, position: 0 }),
+    );
+    prismaMock.task.findMany.mockResolvedValueOnce([
+      { id: 'task-2', position: 1 },
+      { id: 'task-3', position: 2 },
+    ]);
+    prismaMock.task.update.mockImplementation(
+      async ({ where, data }: { where: { id: string }; data: { position: number } }) => {
+        if (where.id === 'task-1') {
+          return makeTaskRecord({
+            id: 'task-1',
+            status: TASK_STATUS.TODO,
+            position: data.position,
+          });
+        }
+        return { id: where.id, position: data.position };
+      },
+    );
+
+    const moved = await service.moveTask('ws-1', 'user-1', 'task-1', {
+      status: TASK_STATUS.TODO,
+      position: 99,
+    });
+
+    expect(prismaMock.task.update).toHaveBeenCalledWith({
+      where: { id: 'task-2' },
+      data: { position: 0 },
+    });
+    expect(prismaMock.task.update).toHaveBeenCalledWith({
+      where: { id: 'task-3' },
+      data: { position: 1 },
+    });
+    expect(moved.task.position).toBe(2);
+    expect(moved.columnTasks).toEqual([
+      { id: 'task-2', status: TASK_STATUS.TODO, position: 0 },
+      { id: 'task-3', status: TASK_STATUS.TODO, position: 1 },
+      { id: 'task-1', status: TASK_STATUS.TODO, position: 2 },
+    ]);
+    expect(prismaMock.taskActivity.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects Kanban moves targeting a sprint outside the workspace', async () => {
+    prismaMock.task.findFirst.mockResolvedValue(makeTaskRecord());
+    prismaMock.sprint.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.moveTask('ws-1', 'user-1', 'task-1', {
+        status: TASK_STATUS.IN_PROGRESS,
+        position: 0,
+        sprintId: 'foreign-sprint',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
 });

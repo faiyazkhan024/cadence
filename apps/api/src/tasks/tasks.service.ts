@@ -13,6 +13,7 @@ import {
   type DeleteSubtaskResponse,
   type DeleteTaskCommentResponse,
   type DeleteTaskResponse,
+  type MoveTaskResponse,
   type PaginatedTasksResponse,
   type Subtask as SharedSubtask,
   type TaskActivity as SharedTaskActivity,
@@ -35,6 +36,7 @@ import type { CreateSubtaskDto } from './dto/create-subtask.dto';
 import type { CreateTaskCommentDto } from './dto/create-task-comment.dto';
 import type { CreateTaskDto } from './dto/create-task.dto';
 import type { ListTasksQueryDto } from './dto/list-tasks-query.dto';
+import type { MoveTaskDto } from './dto/move-task.dto';
 import type { UpdateSubtaskDto } from './dto/update-subtask.dto';
 import type { UpdateTaskCommentDto } from './dto/update-task-comment.dto';
 import type { UpdateTaskDto } from './dto/update-task.dto';
@@ -362,6 +364,109 @@ export class TasksService {
       }
 
       return toTaskSummary(updated);
+    });
+  }
+
+  async moveTask(
+    workspaceId: string,
+    actorId: string,
+    taskId: string,
+    dto: MoveTaskDto,
+  ): Promise<MoveTaskResponse> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await this.findActiveWorkspaceTaskOrThrow(tx, workspaceId, taskId);
+
+      const statusChanged = dto.status !== existing.status;
+      const sprintChanged = dto.sprintId !== undefined && dto.sprintId !== existing.sprintId;
+
+      if (sprintChanged) {
+        await this.assertValidSprint(tx, workspaceId, dto.sprintId ?? null);
+      }
+
+      const targetSiblings = await this.findColumnSiblings(
+        tx,
+        workspaceId,
+        dto.status,
+        existing.id,
+      );
+      const siblingById = new Map(targetSiblings.map((item) => [item.id, item]));
+      const clampedIndex = Math.max(0, Math.min(dto.position, targetSiblings.length));
+
+      const orderedTargetIds = targetSiblings.map((item) => item.id);
+      orderedTargetIds.splice(clampedIndex, 0, existing.id);
+
+      const targetUpdates = orderedTargetIds.flatMap((id, idx) => {
+        if (id === existing.id) return [];
+        const sibling = siblingById.get(id);
+        if (!sibling || sibling.position === idx) return [];
+        return [{ id, position: idx }];
+      });
+      await this.resequenceColumnTasks(tx, targetUpdates);
+
+      if (statusChanged) {
+        const sourceSiblings = await this.findColumnSiblings(
+          tx,
+          workspaceId,
+          existing.status,
+          existing.id,
+        );
+        const sourceUpdates = sourceSiblings.flatMap((sibling, idx) =>
+          sibling.position === idx ? [] : [{ id: sibling.id, position: idx }],
+        );
+        await this.resequenceColumnTasks(tx, sourceUpdates);
+      }
+
+      const nextCompletedAt =
+        dto.status === TASK_STATUS.COMPLETED
+          ? (existing.completedAt ?? new Date())
+          : existing.status === TASK_STATUS.COMPLETED
+            ? null
+            : existing.completedAt;
+
+      const needsTaskUpdate = statusChanged || clampedIndex !== existing.position || sprintChanged;
+
+      const updatedTask = needsTaskUpdate
+        ? await tx.task.update({
+            where: { id: existing.id },
+            data: {
+              status: dto.status,
+              position: clampedIndex,
+              completedAt: nextCompletedAt,
+              ...(sprintChanged ? { sprintId: dto.sprintId ?? null } : {}),
+            },
+            include: TASK_SUMMARY_INCLUDE,
+          })
+        : await tx.task.findUniqueOrThrow({
+            where: { id: existing.id },
+            include: TASK_SUMMARY_INCLUDE,
+          });
+
+      if (statusChanged) {
+        await this.logActivity(tx, existing.id, actorId, {
+          action: TASK_ACTIVITY_ACTION.STATUS_CHANGED,
+          field: 'status',
+          oldValue: existing.status,
+          newValue: dto.status,
+        });
+      }
+
+      if (sprintChanged) {
+        await this.logActivity(tx, existing.id, actorId, {
+          action: TASK_ACTIVITY_ACTION.SPRINT_CHANGED,
+          field: 'sprintId',
+          oldValue: existing.sprintId,
+          newValue: dto.sprintId ?? null,
+        });
+      }
+
+      return {
+        task: toTaskSummary(updatedTask),
+        columnTasks: orderedTargetIds.map((id, position) => ({
+          id,
+          status: dto.status,
+          position,
+        })),
+      };
     });
   }
 
@@ -788,6 +893,37 @@ export class TasksService {
             code: 'invalidAssignee',
           },
         ],
+      });
+    }
+  }
+
+  private async findColumnSiblings(
+    tx: TransactionClient,
+    workspaceId: string,
+    status: Task['status'],
+    excludeTaskId: string,
+  ): Promise<Array<{ id: string; position: number }>> {
+    return tx.task.findMany({
+      where: {
+        workspaceId,
+        status,
+        deletedAt: null,
+        isArchived: false,
+        id: { not: excludeTaskId },
+      },
+      orderBy: [{ position: 'asc' }, { updatedAt: 'asc' }, { createdAt: 'asc' }],
+      select: { id: true, position: true },
+    });
+  }
+
+  private async resequenceColumnTasks(
+    tx: TransactionClient,
+    updates: Array<{ id: string; position: number }>,
+  ): Promise<void> {
+    for (const update of updates) {
+      await tx.task.update({
+        where: { id: update.id },
+        data: { position: update.position },
       });
     }
   }

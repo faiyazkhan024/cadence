@@ -4,6 +4,7 @@ import type {
   DeleteSubtaskResponse,
   DeleteTaskCommentResponse,
   DeleteTaskResponse,
+  MoveTaskResponse,
   PaginatedTasksResponse,
   Subtask,
   TaskActivity,
@@ -47,11 +48,13 @@ import { CreateSubtaskDto } from './dto/create-subtask.dto';
 import { CreateTaskCommentDto } from './dto/create-task-comment.dto';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { ListTasksQueryDto } from './dto/list-tasks-query.dto';
+import { MoveTaskDto } from './dto/move-task.dto';
 import {
   ArchiveTaskResponseDto,
   DeleteSubtaskResponseDto,
   DeleteTaskCommentResponseDto,
   DeleteTaskResponseDto,
+  MoveTaskResponseDto,
   PaginatedTasksResponseDto,
   SubtaskDto,
   TaskActivityDto,
@@ -123,6 +126,27 @@ export class TasksController {
     @Param('taskId', new ParseUUIDPipe()) taskId: string,
   ): Promise<TaskDetail> {
     return this.tasksService.getById(workspaceId, taskId);
+  }
+
+  @Patch(':taskId/move')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Move a task across Kanban columns or reorder within a column atomically',
+  })
+  @ApiOkResponse({
+    description: 'Updated task and reindexed target column positions',
+    type: MoveTaskResponseDto,
+  })
+  @ApiBadRequestResponse({ description: 'Validation error or invalid sprintId' })
+  @ApiForbiddenResponse({ description: 'Not a member of this workspace' })
+  @ApiNotFoundResponse({ description: 'Workspace or task not found' })
+  async move(
+    @Param('workspaceId', new ParseUUIDPipe()) workspaceId: string,
+    @Param('taskId', new ParseUUIDPipe()) taskId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: MoveTaskDto,
+  ): Promise<MoveTaskResponse> {
+    return this.tasksService.moveTask(workspaceId, user.id, taskId, dto);
   }
 
   @Patch(':taskId')

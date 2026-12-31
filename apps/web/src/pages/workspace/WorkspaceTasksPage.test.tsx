@@ -311,4 +311,90 @@ describe('WorkspaceTasksPage (Data Table, Multi-Filter, Search & URL Sync)', () 
     ).toBeInTheDocument();
     expect(window.location.search).toContain('q=nonexistent');
   });
+
+  it('renders the 6-column Kanban board, supports quick-move, rollback on error, column collapse, and quick-add', async () => {
+    const user = userEvent.setup();
+    const { listTasksSpy } = setupPage('/?view=board', [task1, task2]);
+
+    const moveSpy = vi.spyOn(taskApi, 'moveTask').mockResolvedValue({
+      task: { ...task2, status: 'in_review', position: 0 },
+      columnTasks: [{ id: task2.id, status: 'in_review', position: 0 }],
+    });
+
+    const detailPayload: TaskDetail = {
+      ...task1,
+      subtasks: [],
+      comments: [],
+      activities: [],
+    };
+    vi.spyOn(taskApi, 'getTask').mockResolvedValue(detailPayload);
+
+    render(<App />);
+
+    expect(await screen.findByLabelText('Kanban board')).toBeInTheDocument();
+    expect(listTasksSpy).toHaveBeenCalledWith(
+      'ws-1',
+      expect.objectContaining({
+        page: 1,
+        limit: 100,
+        status: undefined,
+        sortBy: 'position',
+        sortOrder: 'asc',
+      }),
+    );
+
+    // Status popover is hidden in board mode
+    expect(screen.queryByRole('button', { name: /Status \(All\)/i })).not.toBeInTheDocument();
+
+    // All 6 columns render with expected counts
+    expect(screen.getByTestId('kanban-column-backlog')).toBeInTheDocument();
+    expect(screen.getByTestId('kanban-column-todo')).toHaveTextContent('Fix kanban flicker');
+    expect(screen.getByTestId('kanban-column-in_progress')).toHaveTextContent(
+      'Implement OAuth2 PKCE flow',
+    );
+    expect(screen.getByTestId('kanban-column-in_review')).toBeInTheDocument();
+    expect(screen.getByTestId('kanban-column-completed')).toBeInTheDocument();
+    expect(screen.getByTestId('kanban-column-cancelled')).toBeInTheDocument();
+
+    // Quick-move card from To Do -> In Review
+    await user.selectOptions(
+      screen.getByLabelText('Move Fix kanban flicker to column'),
+      'in_review',
+    );
+    expect(moveSpy).toHaveBeenCalledWith('ws-1', 'task-2', {
+      status: 'in_review',
+      position: 0,
+    });
+    expect(await screen.findByText('Moved "Fix kanban flicker" to In Review')).toBeInTheDocument();
+
+    // Error rollback on failed move
+    moveSpy.mockRejectedValueOnce(new Error('Network timeout moving card'));
+    await user.selectOptions(
+      screen.getByLabelText('Move Implement OAuth2 PKCE flow to column'),
+      'completed',
+    );
+    expect(await screen.findByText('Network timeout moving card')).toBeInTheDocument();
+    expect(screen.getByTestId('kanban-column-in_progress')).toHaveTextContent(
+      'Implement OAuth2 PKCE flow',
+    );
+
+    // Collapse & expand Cancelled column
+    await user.click(screen.getByRole('button', { name: 'Collapse Cancelled column' }));
+    expect(screen.getByRole('button', { name: 'Expand Cancelled column' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Expand Cancelled column' }));
+
+    // Filter by active sprint and click column "+" quick-add -> preselects In Review + active sprint
+    await user.selectOptions(screen.getByLabelText('Filter by sprint'), activeSprint.id);
+    await user.click(screen.getByRole('button', { name: 'Add task to In Review' }));
+    const dialog = screen.getByRole('dialog', { name: 'Create task' });
+    expect(within(dialog).getByLabelText(/^Status/i)).toHaveValue('in_review');
+    expect(within(dialog).getByLabelText(/^Sprint/i)).toHaveValue(activeSprint.id);
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    // Clicking card title opens TaskDetailDrawer
+    await user.click(screen.getByRole('button', { name: 'Implement OAuth2 PKCE flow' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Implement OAuth2 PKCE flow' }),
+    ).toBeInTheDocument();
+  });
 });

@@ -8,6 +8,8 @@ import {
   type DeleteSubtaskResponse,
   type DeleteTaskCommentResponse,
   type DeleteTaskResponse,
+  type MovedTaskPosition,
+  type MoveTaskResponse,
   type PaginatedTasksResponse,
   type PaginationMeta,
   type SprintStatus,
@@ -251,4 +253,23 @@ export class DeleteSubtaskResponseDto implements DeleteSubtaskResponse {
 export class DeleteTaskCommentResponseDto implements DeleteTaskCommentResponse {
   @ApiProperty({ example: true })
   deleted!: boolean;
+}
+
+export class MovedTaskPositionDto implements MovedTaskPosition {
+  @ApiProperty({ example: '990e8400-e29b-41d4-a716-446655440004' })
+  id!: string;
+
+  @ApiProperty({ enum: TASK_STATUSES, example: 'in_progress' })
+  status!: TaskStatus;
+
+  @ApiProperty({ example: 0 })
+  position!: number;
+}
+
+export class MoveTaskResponseDto implements MoveTaskResponse {
+  @ApiProperty({ type: TaskSummaryDto })
+  task!: TaskSummaryDto;
+
+  @ApiProperty({ type: [MovedTaskPositionDto] })
+  columnTasks!: MovedTaskPositionDto[];
 }

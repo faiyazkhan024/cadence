@@ -212,13 +212,15 @@ export function TaskFilterBar({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <MultiSelectPopover<TaskStatus>
-          label="Status"
-          options={TASK_STATUSES}
-          selected={state.status}
-          labels={TASK_STATUS_LABELS}
-          onChange={(next) => onPatchState({ status: next }, true)}
-        />
+        {state.view !== 'board' ? (
+          <MultiSelectPopover<TaskStatus>
+            label="Status"
+            options={TASK_STATUSES}
+            selected={state.status}
+            labels={TASK_STATUS_LABELS}
+            onChange={(next) => onPatchState({ status: next }, true)}
+          />
+        ) : null}
 
         <MultiSelectPopover<TaskPriority>
           label="Priority"

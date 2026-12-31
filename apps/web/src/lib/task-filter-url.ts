@@ -105,26 +105,28 @@ export function buildSearchParamsFromTaskState(state: WorkspaceTasksUrlState): U
 }
 
 export function toListTasksQuery(state: WorkspaceTasksUrlState): ListTasksQuery {
+  const isBoard = state.view === 'board';
+
   return {
-    page: state.page,
-    limit: state.limit,
+    page: isBoard ? 1 : state.page,
+    limit: isBoard ? TASK_QUERY_DEFAULTS.maxLimit : state.limit,
     search: state.search.trim() || undefined,
-    status: state.status.length > 0 ? state.status : undefined,
+    status: !isBoard && state.status.length > 0 ? state.status : undefined,
     priority: state.priority.length > 0 ? state.priority : undefined,
     category: state.category.length > 0 ? state.category : undefined,
     sprintId: state.sprintId || undefined,
     assigneeId: state.assigneeId || undefined,
     tag: state.tag.trim().toLowerCase() || undefined,
     includeArchived: state.includeArchived,
-    sortBy: state.sortBy,
-    sortOrder: state.sortOrder,
+    sortBy: isBoard ? 'position' : state.sortBy,
+    sortOrder: isBoard ? 'asc' : state.sortOrder,
   };
 }
 
 export function hasActiveTaskFilters(state: WorkspaceTasksUrlState): boolean {
   return Boolean(
     state.search.trim() ||
-    state.status.length > 0 ||
+    (state.view !== 'board' && state.status.length > 0) ||
     state.priority.length > 0 ||
     state.category.length > 0 ||
     state.sprintId ||

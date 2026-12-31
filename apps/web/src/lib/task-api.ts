@@ -7,6 +7,8 @@ import type {
   DeleteTaskCommentResponse,
   DeleteTaskResponse,
   ListTasksQuery,
+  MoveTaskRequest,
+  MoveTaskResponse,
   PaginatedTasksResponse,
   Subtask,
   TaskActivity,
@@ -55,6 +57,17 @@ export const taskApi = {
     payload: UpdateTaskRequest,
   ): Promise<TaskSummary> {
     return apiClient.patch<TaskSummary>(`/workspaces/${workspaceId}/tasks/${taskId}`, payload);
+  },
+
+  moveTask(
+    workspaceId: string,
+    taskId: string,
+    payload: MoveTaskRequest,
+  ): Promise<MoveTaskResponse> {
+    return apiClient.patch<MoveTaskResponse>(
+      `/workspaces/${workspaceId}/tasks/${taskId}/move`,
+      payload,
+    );
   },
 
   archiveTask(workspaceId: string, taskId: string): Promise<ArchiveTaskResponse> {

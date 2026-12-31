@@ -1,8 +1,12 @@
 import {
+  TASK_FILTER_TOKENS,
   TASK_QUERY_DEFAULTS,
+  TASK_STATUS,
   WORKSPACE_ROLE,
+  type PaginatedTasksResponse,
   type TaskDetail,
   type TaskSortField,
+  type TaskStatus,
   type TaskSummary,
   type UpdateTaskRequest,
 } from '@cadence/shared-types';
@@ -12,6 +16,8 @@ import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { AuthErrorBanner } from '../../components/auth/AuthErrorBanner';
 import { useAppShellContext } from '../../components/layout/app-shell.context';
+import { KanbanBoard } from '../../components/tasks/KanbanBoard';
+import { applyOptimisticTaskMove } from '../../components/tasks/kanban-utils';
 import { TaskDataTable } from '../../components/tasks/TaskDataTable';
 import { TaskDetailDrawer } from '../../components/tasks/TaskDetailDrawer';
 import { TaskFilterBar } from '../../components/tasks/TaskFilterBar';
@@ -27,6 +33,7 @@ import {
   toListTasksQuery,
   type WorkspaceTasksUrlState,
 } from '../../lib/task-filter-url';
+import { TASK_STATUS_LABELS } from '../../lib/task-schemas';
 import { workspaceApi } from '../../lib/workspace-api';
 
 export function WorkspaceTasksPage() {
@@ -41,6 +48,7 @@ export function WorkspaceTasksPage() {
   const [formModalState, setFormModalState] = useState<{
     open: boolean;
     task: TaskSummary | TaskDetail | null;
+    defaultStatus?: TaskStatus;
   }>({ open: false, task: null });
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
@@ -173,8 +181,55 @@ export function WorkspaceTasksPage() {
     }
   };
 
+  const handleMoveBoardTask = async (
+    taskId: string,
+    targetStatus: TaskStatus,
+    targetPosition: number,
+  ) => {
+    setActionError(null);
+    setStatusMessage(null);
+    setUpdatingTaskId(taskId);
+
+    const queryKey = ['workspaces', workspaceId, 'tasks', queryArgs] as const;
+    const previousData = queryClient.getQueryData<PaginatedTasksResponse>(queryKey);
+    const movedTask = previousData?.items.find((item) => item.id === taskId);
+
+    if (previousData) {
+      queryClient.setQueryData<PaginatedTasksResponse>(queryKey, {
+        ...previousData,
+        items: applyOptimisticTaskMove(previousData.items, taskId, targetStatus, targetPosition),
+      });
+    }
+
+    try {
+      const result = await taskApi.moveTask(workspaceId, taskId, {
+        status: targetStatus,
+        position: targetPosition,
+      });
+      if (movedTask && movedTask.status !== targetStatus) {
+        setStatusMessage(`Moved "${result.task.title}" to ${TASK_STATUS_LABELS[targetStatus]}`);
+      }
+      void queryClient.invalidateQueries({ queryKey: ['workspaces', workspaceId, 'tasks'] });
+      void queryClient.invalidateQueries({ queryKey: ['workspaces', workspaceId, 'sprints'] });
+    } catch (error) {
+      if (previousData) {
+        queryClient.setQueryData(queryKey, previousData);
+      }
+      setActionError(
+        isApiClientError(error) || error instanceof Error ? error.message : 'Unable to move task.',
+      );
+    } finally {
+      setUpdatingTaskId(null);
+    }
+  };
+
+  const defaultModalSprintId =
+    state.sprintId && state.sprintId !== TASK_FILTER_TOKENS.BACKLOG_SPRINT ? state.sprintId : null;
+
   return (
-    <div className="mx-auto max-w-6xl space-y-5 py-2">
+    <div
+      className={`${state.view === 'board' ? 'max-w-full' : 'max-w-6xl'} mx-auto space-y-5 py-2`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
@@ -243,31 +298,26 @@ export function WorkspaceTasksPage() {
 
       <AuthErrorBanner message={actionError} />
 
-      {state.view === 'board' ? (
-        <section className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-800 dark:bg-slate-900">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            6-Column Kanban Board
-          </h2>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Drag-and-drop Kanban board columns will be enabled in Step 41.
-          </p>
-          <button
-            type="button"
-            onClick={() => patchUrlState({ view: 'table' }, false)}
-            className="mt-4 inline-flex h-9 items-center rounded-lg border border-slate-200 px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+      {tasksQuery.isPending && !tasksQuery.data ? (
+        state.view === 'board' ? (
+          <div aria-label="Loading Kanban board" className="flex gap-4 overflow-x-auto pb-4">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <div
+                key={index}
+                className="h-72 w-72 shrink-0 animate-pulse rounded-xl border border-slate-200 bg-slate-100/80 dark:border-slate-800 dark:bg-slate-900/60"
+              />
+            ))}
+          </div>
+        ) : (
+          <div
+            aria-label="Loading tasks"
+            className="space-y-3 rounded-xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900"
           >
-            Switch to Table view
-          </button>
-        </section>
-      ) : tasksQuery.isPending && !tasksQuery.data ? (
-        <div
-          aria-label="Loading tasks"
-          className="space-y-3 rounded-xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900"
-        >
-          <div className="h-8 animate-pulse rounded bg-slate-100 dark:bg-slate-800/70" />
-          <div className="h-12 animate-pulse rounded bg-slate-100 dark:bg-slate-800/70" />
-          <div className="h-12 animate-pulse rounded bg-slate-100 dark:bg-slate-800/70" />
-        </div>
+            <div className="h-8 animate-pulse rounded bg-slate-100 dark:bg-slate-800/70" />
+            <div className="h-12 animate-pulse rounded bg-slate-100 dark:bg-slate-800/70" />
+            <div className="h-12 animate-pulse rounded bg-slate-100 dark:bg-slate-800/70" />
+          </div>
+        )
       ) : tasksQuery.isError && !tasksQuery.data ? (
         <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
           <AuthErrorBanner
@@ -283,7 +333,7 @@ export function WorkspaceTasksPage() {
             Retry
           </button>
         </div>
-      ) : tasks.length === 0 ? (
+      ) : tasks.length === 0 && (state.view === 'table' || filtersActive) ? (
         <section className="rounded-xl border border-slate-200 bg-white p-10 text-center shadow-xs dark:border-slate-800 dark:bg-slate-900">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
             {filtersActive ? 'No tasks match your filters' : 'No tasks yet'}
@@ -312,6 +362,20 @@ export function WorkspaceTasksPage() {
             </button>
           )}
         </section>
+      ) : state.view === 'board' ? (
+        <KanbanBoard
+          tasks={tasks}
+          totalTasks={meta.total}
+          movingTaskId={updatingTaskId}
+          onSelectTask={(taskId) => setDrawerTaskId(taskId)}
+          onQuickAdd={(status) => {
+            setActionError(null);
+            setFormModalState({ open: true, task: null, defaultStatus: status });
+          }}
+          onMoveTask={(taskId, targetStatus, targetPosition) =>
+            void handleMoveBoardTask(taskId, targetStatus, targetPosition)
+          }
+        />
       ) : (
         <TaskDataTable
           tasks={tasks}
@@ -333,6 +397,8 @@ export function WorkspaceTasksPage() {
         open={formModalState.open}
         workspaceId={workspaceId}
         task={formModalState.task}
+        defaultStatus={formModalState.defaultStatus ?? TASK_STATUS.BACKLOG}
+        defaultSprintId={defaultModalSprintId}
         onClose={() => setFormModalState({ open: false, task: null })}
         onSaved={(saved, mode) => {
           setStatusMessage(mode === 'edit' ? `Updated ${saved.title}` : `Created ${saved.title}`);
