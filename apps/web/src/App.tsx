@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { PublicOnlyRoute } from './components/auth/PublicOnlyRoute';
 import { AppShell } from './components/layout/AppShell';
+import { ToastViewport } from './components/ui/ToastViewport';
 import { bootstrapAuthSession } from './lib/auth-api';
 import { queryClient } from './lib/query-client';
 import { LoginPage } from './pages/auth/LoginPage';
@@ -46,6 +47,7 @@ export function App() {
           </Route>
         </Routes>
       </BrowserRouter>
+      <ToastViewport />
     </QueryClientProvider>
   );
 }

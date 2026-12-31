@@ -321,7 +321,7 @@ export function AppShell() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6">
+        <main className="flex-1 p-4 pb-20 sm:p-6">
           {isProfileRoute ? (
             <Outlet context={outletContext} />
           ) : workspacesQuery.isPending && !workspacesQuery.data ? (
