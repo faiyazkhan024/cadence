@@ -22,7 +22,6 @@ import { TaskDataTable } from '../../components/tasks/TaskDataTable';
 import { TaskDetailDrawer } from '../../components/tasks/TaskDetailDrawer';
 import { TaskFilterBar } from '../../components/tasks/TaskFilterBar';
 import { TaskFormModal } from '../../components/tasks/TaskFormModal';
-import { SuccessPill } from '../../components/ui/SuccessPill';
 import { isApiClientError } from '../../lib/api-error';
 import { sprintApi } from '../../lib/sprint-api';
 import { taskApi } from '../../lib/task-api';
@@ -35,6 +34,7 @@ import {
 } from '../../lib/task-filter-url';
 import { TASK_STATUS_LABELS } from '../../lib/task-schemas';
 import { workspaceApi } from '../../lib/workspace-api';
+import { toast } from '../../stores/toast.store';
 
 export function WorkspaceTasksPage() {
   const { activeWorkspace } = useAppShellContext();
@@ -53,7 +53,6 @@ export function WorkspaceTasksPage() {
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const patchUrlState = useCallback(
     (patch: Partial<WorkspaceTasksUrlState>, resetPage = false) => {
@@ -137,7 +136,6 @@ export function WorkspaceTasksPage() {
 
   const handleInlineUpdate = async (taskId: string, patch: UpdateTaskRequest) => {
     setActionError(null);
-    setStatusMessage(null);
     setUpdatingTaskId(taskId);
 
     try {
@@ -157,16 +155,15 @@ export function WorkspaceTasksPage() {
 
   const handleToggleArchive = async (task: TaskSummary) => {
     setActionError(null);
-    setStatusMessage(null);
     setUpdatingTaskId(task.id);
 
     try {
       if (task.isArchived) {
         await taskApi.restoreTask(workspaceId, task.id);
-        setStatusMessage(`Restored ${task.title}`);
+        toast.success(`Restored ${task.title}`);
       } else {
         await taskApi.archiveTask(workspaceId, task.id);
-        setStatusMessage(`Archived ${task.title}`);
+        toast.success(`Archived ${task.title}`);
       }
       void queryClient.invalidateQueries({ queryKey: ['workspaces', workspaceId, 'tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['workspaces', workspaceId, 'sprints'] });
@@ -187,7 +184,6 @@ export function WorkspaceTasksPage() {
     targetPosition: number,
   ) => {
     setActionError(null);
-    setStatusMessage(null);
     setUpdatingTaskId(taskId);
 
     const queryKey = ['workspaces', workspaceId, 'tasks', queryArgs] as const;
@@ -207,7 +203,7 @@ export function WorkspaceTasksPage() {
         position: targetPosition,
       });
       if (movedTask && movedTask.status !== targetStatus) {
-        setStatusMessage(`Moved "${result.task.title}" to ${TASK_STATUS_LABELS[targetStatus]}`);
+        toast.success(`Moved "${result.task.title}" to ${TASK_STATUS_LABELS[targetStatus]}`);
       }
       void queryClient.invalidateQueries({ queryKey: ['workspaces', workspaceId, 'tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['workspaces', workspaceId, 'sprints'] });
@@ -241,8 +237,6 @@ export function WorkspaceTasksPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <SuccessPill message={statusMessage} />
-
           <div
             role="group"
             aria-label="Workspace view switcher"
@@ -401,7 +395,7 @@ export function WorkspaceTasksPage() {
         defaultSprintId={defaultModalSprintId}
         onClose={() => setFormModalState({ open: false, task: null })}
         onSaved={(saved, mode) => {
-          setStatusMessage(mode === 'edit' ? `Updated ${saved.title}` : `Created ${saved.title}`);
+          toast.success(mode === 'edit' ? `Updated ${saved.title}` : `Created ${saved.title}`);
         }}
       />
 
@@ -412,7 +406,7 @@ export function WorkspaceTasksPage() {
         isAdmin={isAdmin}
         onClose={() => setDrawerTaskId(null)}
         onEditTask={(detail) => setFormModalState({ open: true, task: detail })}
-        onDeleted={() => setStatusMessage('Task deleted')}
+        onDeleted={() => toast.success('Task deleted')}
       />
     </div>
   );

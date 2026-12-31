@@ -6,9 +6,9 @@ import { AuthErrorBanner } from '../../components/auth/AuthErrorBanner';
 import { useAppShellContext } from '../../components/layout/app-shell.context';
 import { CompleteSprintModal } from '../../components/sprints/CompleteSprintModal';
 import { SprintFormModal } from '../../components/sprints/SprintFormModal';
-import { SuccessPill } from '../../components/ui/SuccessPill';
 import { isApiClientError } from '../../lib/api-error';
 import { sprintApi } from '../../lib/sprint-api';
+import { toast } from '../../stores/toast.store';
 
 function formatSprintDateRange(startDate: string | null, endDate: string | null): string {
   const formatter = new Intl.DateTimeFormat('en-US', {
@@ -42,7 +42,6 @@ export function SprintsPage() {
   }>({ open: false, sprint: null });
   const [completeModalSprint, setCompleteModalSprint] = useState<SprintSummary | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [activatingSprintId, setActivatingSprintId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingSprintId, setDeletingSprintId] = useState<string | null>(null);
@@ -69,7 +68,6 @@ export function SprintsPage() {
 
   const handleActivateSprint = async (sprint: SprintSummary) => {
     setActionError(null);
-    setStatusMessage(null);
     setActivatingSprintId(sprint.id);
 
     try {
@@ -79,7 +77,7 @@ export function SprintsPage() {
         (prev = []) => prev.map((item) => (item.id === updated.id ? updated : item)),
       );
       void queryClient.invalidateQueries({ queryKey: ['workspaces', workspaceId, 'sprints'] });
-      setStatusMessage(`${updated.name} is now active`);
+      toast.success(`${updated.name} is now active`);
     } catch (err) {
       setActionError(
         isApiClientError(err) || err instanceof Error ? err.message : 'Unable to start sprint.',
@@ -91,7 +89,6 @@ export function SprintsPage() {
 
   const handleDeleteSprint = async (sprint: SprintSummary) => {
     setActionError(null);
-    setStatusMessage(null);
     setDeletingSprintId(sprint.id);
 
     try {
@@ -102,7 +99,7 @@ export function SprintsPage() {
         (prev = []) => prev.filter((item) => item.id !== sprint.id),
       );
       void queryClient.invalidateQueries({ queryKey: ['workspaces', workspaceId, 'sprints'] });
-      setStatusMessage(`Deleted ${sprint.name}`);
+      toast.success(`Deleted ${sprint.name}`);
     } catch (err) {
       setConfirmDeleteId(null);
       setActionError(
@@ -131,7 +128,6 @@ export function SprintsPage() {
         </div>
 
         <div className="flex items-center gap-3">
-          <SuccessPill message={statusMessage} />
           <button
             type="button"
             onClick={() => {
@@ -471,7 +467,7 @@ export function SprintsPage() {
         sprint={formModalState.sprint}
         onClose={() => setFormModalState({ open: false, sprint: null })}
         onSaved={(saved, mode) => {
-          setStatusMessage(mode === 'edit' ? `Updated ${saved.name}` : `Created ${saved.name}`);
+          toast.success(mode === 'edit' ? `Updated ${saved.name}` : `Created ${saved.name}`);
         }}
       />
 
@@ -483,7 +479,7 @@ export function SprintsPage() {
         plannedSprints={plannedSprints}
         onClose={() => setCompleteModalSprint(null)}
         onCompleted={(result) => {
-          setStatusMessage(
+          toast.success(
             result.rolledOverTaskCount > 0
               ? `Completed ${result.sprint.name} (${result.rolledOverTaskCount} rolled over)`
               : `Completed ${result.sprint.name}`,

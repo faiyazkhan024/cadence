@@ -297,4 +297,26 @@ describe('AppShell, WorkspaceSwitcher, Health & Theme', () => {
     ).toBeInTheDocument();
     expect(healthSpy).toHaveBeenCalledTimes(3);
   });
+
+  it('opens and closes the mobile navigation drawer via trigger and Escape key', async () => {
+    const user = userEvent.setup();
+    seedSession();
+    vi.spyOn(healthApi, 'getHealth').mockResolvedValue({
+      status: 'ok',
+      timestamp: '2026-12-28T12:00:00.000Z',
+      uptime: 100,
+      services: { api: 'up', database: 'up' },
+    });
+    vi.spyOn(workspaceApi, 'listWorkspaces').mockResolvedValue([wsCore]);
+
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: 'Open navigation menu' }));
+    expect(screen.getByRole('complementary', { name: 'Mobile navigation' })).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(
+      screen.queryByRole('complementary', { name: 'Mobile navigation' }),
+    ).not.toBeInTheDocument();
+  });
 });

@@ -20,9 +20,9 @@ import {
   addWorkspaceMemberSchema,
   type AddWorkspaceMemberFormValues,
 } from '../../lib/workspace-schemas';
+import { toast } from '../../stores/toast.store';
 import { useWorkspaceStore } from '../../stores/workspace.store';
 import { AuthErrorBanner } from '../auth/AuthErrorBanner';
-import { SuccessPill } from '../ui/SuccessPill';
 import { UserAvatar } from '../ui/UserAvatar';
 import { textInputClassName } from '../ui/input-styles';
 
@@ -43,7 +43,6 @@ export function WorkspaceMembersCard({
   const setActiveWorkspaceId = useWorkspaceStore((state) => state.setActiveWorkspaceId);
 
   const [addBannerError, setAddBannerError] = useState<string | null>(null);
-  const [addSuccess, setAddSuccess] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
   const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
@@ -65,7 +64,6 @@ export function WorkspaceMembersCard({
 
   const handleAddMember = async (values: AddWorkspaceMemberFormValues) => {
     setAddBannerError(null);
-    setAddSuccess(null);
     setRowError(null);
 
     try {
@@ -92,7 +90,7 @@ export function WorkspaceMembersCard({
       void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
 
       reset({ email: '', role: WORKSPACE_ROLE.MEMBER });
-      setAddSuccess('Member added');
+      toast.success('Member added');
     } catch (error) {
       const topLevelError = applyServerFormErrors(error, setError, ['email', 'role']);
       setAddBannerError(topLevelError || null);
@@ -102,7 +100,6 @@ export function WorkspaceMembersCard({
   const handleRoleChange = async (member: WorkspaceMemberProfile, nextRole: WorkspaceRole) => {
     if (member.role === nextRole) return;
     setRowError(null);
-    setAddSuccess(null);
     setUpdatingMemberId(member.id);
 
     try {
@@ -120,6 +117,7 @@ export function WorkspaceMembersCard({
       );
       void queryClient.invalidateQueries({ queryKey: ['workspaces', workspace.id] });
       void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+      toast.success(`Updated ${member.user.name} to ${nextRole}`);
     } catch (error) {
       setRowError(
         isApiClientError(error) || error instanceof Error
@@ -133,7 +131,6 @@ export function WorkspaceMembersCard({
 
   const handleRemoveMember = async (member: WorkspaceMemberProfile) => {
     setRowError(null);
-    setAddSuccess(null);
     setRemovingMemberId(member.id);
 
     const isSelf = member.userId === currentUserId;
@@ -171,6 +168,7 @@ export function WorkspaceMembersCard({
       );
       void queryClient.invalidateQueries({ queryKey: ['workspaces', workspace.id] });
       void queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+      toast.success(`Removed ${member.user.name}`);
     } catch (error) {
       setConfirmRemoveId(null);
       setRowError(
@@ -188,21 +186,18 @@ export function WorkspaceMembersCard({
       aria-labelledby="workspace-members-heading"
       className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2
-            id="workspace-members-heading"
-            className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100"
-          >
-            Members ({workspace.members.length})
-          </h2>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {isAdmin
-              ? 'Add registered Cadence users by email and manage workspace access roles.'
-              : 'People who have access to this workspace.'}
-          </p>
-        </div>
-        <SuccessPill message={addSuccess} />
+      <div>
+        <h2
+          id="workspace-members-heading"
+          className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100"
+        >
+          Members ({workspace.members.length})
+        </h2>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          {isAdmin
+            ? 'Add registered Cadence users by email and manage workspace access roles.'
+            : 'People who have access to this workspace.'}
+        </p>
       </div>
 
       {isAdmin ? (

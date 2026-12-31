@@ -12,9 +12,9 @@ import { useForm } from 'react-hook-form';
 import { applyServerFormErrors } from '../../lib/form-errors';
 import { workspaceApi } from '../../lib/workspace-api';
 import { updateWorkspaceSchema, type UpdateWorkspaceFormValues } from '../../lib/workspace-schemas';
+import { toast } from '../../stores/toast.store';
 import { AuthErrorBanner } from '../auth/AuthErrorBanner';
 import { FormField } from '../ui/FormField';
-import { SuccessPill } from '../ui/SuccessPill';
 import { textInputClassName } from '../ui/input-styles';
 
 export interface WorkspaceGeneralCardProps {
@@ -25,7 +25,6 @@ export interface WorkspaceGeneralCardProps {
 export function WorkspaceGeneralCard({ workspace, isAdmin }: WorkspaceGeneralCardProps) {
   const queryClient = useQueryClient();
   const [bannerError, setBannerError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const {
     register,
@@ -45,7 +44,6 @@ export function WorkspaceGeneralCard({ workspace, isAdmin }: WorkspaceGeneralCar
   const onSubmit = async (values: UpdateWorkspaceFormValues) => {
     if (!isAdmin) return;
     setBannerError(null);
-    setSuccessMessage(null);
 
     try {
       const updated = await workspaceApi.updateWorkspace(workspace.id, {
@@ -75,7 +73,7 @@ export function WorkspaceGeneralCard({ workspace, isAdmin }: WorkspaceGeneralCar
         slug: updated.slug,
         description: updated.description ?? '',
       });
-      setSuccessMessage('Changes saved');
+      toast.success('Changes saved');
     } catch (error) {
       const topLevelError = applyServerFormErrors(error, setError, ['name', 'slug', 'description']);
       setBannerError(topLevelError || null);
@@ -162,10 +160,7 @@ export function WorkspaceGeneralCard({ workspace, isAdmin }: WorkspaceGeneralCar
         </FormField>
 
         {isAdmin ? (
-          <div className="flex flex-col-reverse gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
-            <div>
-              <SuccessPill message={successMessage} />
-            </div>
+          <div className="flex justify-end border-t border-slate-100 pt-4 dark:border-slate-800">
             <button
               type="submit"
               disabled={!isDirty || isSubmitting}
