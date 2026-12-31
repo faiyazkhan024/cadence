@@ -34,6 +34,9 @@ jobs:
       - name: Generate Prisma client
         run: pnpm --filter @cadence/api prisma:generate
 
+      - name: Build shared-types
+        run: pnpm --filter @cadence/shared-types build
+
       - name: Check formatting
         run: pnpm format:check
 
