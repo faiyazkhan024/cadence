@@ -10,7 +10,7 @@ import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
 import { ProfileSettingsPage } from './pages/settings/ProfileSettingsPage';
 import { SprintsPage } from './pages/workspace/SprintsPage';
-import { WorkspaceSectionPlaceholder } from './pages/workspace/WorkspaceSectionPlaceholder';
+import { WorkspaceAnalyticsPage } from './pages/workspace/WorkspaceAnalyticsPage';
 import { WorkspaceSettingsPage } from './pages/workspace/WorkspaceSettingsPage';
 import { WorkspaceTasksPage } from './pages/workspace/WorkspaceTasksPage';
 import { useUiStore } from './stores/ui.store';
@@ -38,15 +38,7 @@ export function App() {
             <Route element={<AppShell />}>
               <Route path="/" element={<WorkspaceTasksPage />} />
               <Route path="/sprints" element={<SprintsPage />} />
-              <Route
-                path="/analytics"
-                element={
-                  <WorkspaceSectionPlaceholder
-                    title="Analytics"
-                    description="Sprint velocity, burndown, and KPI breakdowns will be implemented in the Analytics feature."
-                  />
-                }
-              />
+              <Route path="/analytics" element={<WorkspaceAnalyticsPage />} />
               <Route path="/settings/workspace" element={<WorkspaceSettingsPage />} />
               <Route path="/settings/profile" element={<ProfileSettingsPage embedded />} />
               <Route path="*" element={<Navigate to="/" replace />} />
